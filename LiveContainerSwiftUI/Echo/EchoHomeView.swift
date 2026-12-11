@@ -57,6 +57,7 @@ struct EchoHomeView: View {
     @State private var showPassword = false
     @State private var report = ""
     @State private var lockerStyles = true
+    @State private var pcMenus = true
     @State private var graphicsWarning: EchoGraphicsChange?
 
     private var game: LCAppModel? {
@@ -112,6 +113,9 @@ struct EchoHomeView: View {
         .modifier(EchoHideTabBar())
         .task {
             await prepareClient(checkServer: true)
+            // PC menu features (settings rows, music packs, the Winter lobby, Lobby9/Locker6/Shop12 hooks) need
+            // EchoIOS's native wrapping; it is off in EchoIOS unless echo-ios.ini turns it on
+            store.ensureClientSetting("PcNativeWrap", true, in: gameContainer)
         }
         .task {
             await account.refreshAll()
@@ -460,6 +464,19 @@ struct EchoHomeView: View {
             .onAppear { lockerStyles = store.clientSetting("LockerStyles", in: gameContainer, fallback: true) }
             Text("Adds EDIT STYLE to outfits that have styles, the same way as on PC. With a controller: R2 opens it, the d-pad moves between styles, A saves. Switch it off if the game stops starting or the locker misbehaves.")
                 .font(EchoTheme.label(12)).foregroundColor(EchoTheme.dim)
+            Toggle(isOn: Binding(get: { pcMenus }, set: { on in
+                pcMenus = on
+                store.setClientSetting("PcNativeWrap", on, in: gameContainer)
+            })) {
+                Text("PC MENUS AND WINTER LOBBY").font(EchoTheme.caps(14)).foregroundColor(.white)
+            }
+            .tint(EchoTheme.accent)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .echoSurface()
+            .onAppear { pcMenus = store.clientSetting("PcNativeWrap", in: gameContainer, fallback: true) }
+            Text("Lets Echo's PC features hook the game's menus: the settings rows, music packs, the Winter (Christmas) lobby and parts of the lobby, locker and shop. Switch it off if the game stops starting.")
+                .font(EchoTheme.label(12)).foregroundColor(EchoTheme.dim)
             EchoSectionTitle(text: "Server")
             TextField("https://", text: $store.manifestAddress)
                 .keyboardType(.URL)
@@ -561,6 +578,7 @@ struct EchoHomeView: View {
         music.stop()
         // every launch asks the server for new libraries and paks first; a failed check never blocks the game
         await prepareClient(checkServer: true)
+        store.ensureClientSetting("PcNativeWrap", true, in: gameContainer)
         // A JIT launch is carried out by the app list screen, which only exists once it has been shown.
         // Without it LiveContainer's launch call returns without doing anything.
         if game.appInfo.isJITNeeded, game.delegate == nil {

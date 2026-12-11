@@ -344,6 +344,19 @@ final class EchoStore: ObservableObject {
         return fallback
     }
 
+    /// Writes "key=1/0" only when echo-ios.ini does not set the key yet, so a player's own choice stays.
+    func ensureClientSetting(_ key: String, _ on: Bool, in container: URL?) {
+        guard let container else { return }
+        let file = EchoStore.clientSettingsFile(in: container)
+        let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        if text.components(separatedBy: .newlines).contains(where: { $0.hasPrefix(key + "=") }) { return }
+        var lines = text.components(separatedBy: .newlines)
+        while lines.last == "" { lines.removeLast() }
+        lines.append("\(key)=\(on ? 1 : 0)")
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? (lines.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
+    }
+
     func setClientSetting(_ key: String, _ on: Bool, in container: URL?) {
         guard let container else {
             status = "Start the game once first, then this can be changed"
