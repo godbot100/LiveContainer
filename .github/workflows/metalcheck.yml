@@ -1,0 +1,40 @@
+name: Metal shader check
+
+on:
+  push:
+    branches: [metalcheck]
+
+jobs:
+  check:
+    name: Compile every generated shader with the iOS Metal compiler
+    runs-on: xcode-27
+    steps:
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.2'
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Metal toolchain
+        run: |
+          xcrun -sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
+          xcrun -sdk iphoneos metal --version
+      - name: Compile
+        run: |
+          tar -xJf msl_all.tar.xz
+          cd msl_all
+          ls | grep '\.metal$' > ../list.txt
+          wc -l ../list.txt
+          : > ../failed.txt
+          cat ../list.txt | xargs -P 6 -I{} sh -c 'xcrun -sdk iphoneos metal -std=ios-metal2.0 -mios-version-min=12.0 -w -c "$1" -o /dev/null 2> "$1.err" || echo "$1" >> ../failed.txt' _ {}
+          cd ..
+          echo "failed: $(wc -l < failed.txt) of $(wc -l < list.txt)"
+          mkdir -p report
+          cp failed.txt list.txt report/
+          for f in $(cat failed.txt); do cp "msl_all/$f.err" report/; done
+          cat failed.txt | head -40
+          for f in $(head -12 failed.txt); do echo "== $f"; grep -m 6 'error' "msl_all/$f.err"; done
+      - name: Upload report
+        uses: actions/upload-artifact@v7
+        with:
+          name: metal-report
+          path: report
