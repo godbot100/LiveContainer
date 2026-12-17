@@ -7,15 +7,13 @@ on:
 jobs:
   check:
     name: Compile every generated shader with the iOS Metal compiler
-    runs-on: xcode-27
+    runs-on: macos-latest
     steps:
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '27.2'
       - name: Checkout
         uses: actions/checkout@v6
       - name: Metal toolchain
         run: |
+          xcodebuild -version
           xcrun -sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
           xcrun -sdk iphoneos metal --version
       - name: Compile
