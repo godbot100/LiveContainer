@@ -57,9 +57,11 @@ final class EchoStore: ObservableObject {
 
     /// Paks shipped inside the launcher that are only loaded with the Stock renderer; on the Echo renderer they are
     /// renamed to ".disabled" like the PC-renderer paks are on Stock. pakchunkzznative1 is the stock-renderer shader
-    /// proof: one UI material whose pixel shaders were cut down from the PC ones (test builds only).
-    static let embeddedStockPaks = ["pakchunkzznative1-iosclient_p.pak", "pakchunkzznative1-iosclient_p.sig"]
-    static let stockOnlyPaks = ["pakchunkzznative1"]
+    /// proof: one UI material whose pixel shaders were cut down from the PC ones. pakchunkzznative2 is the second step: one
+    /// world material (the snow-map willow impostor) with cut-down PC vertex and pixel shaders (test builds only).
+    static let embeddedStockPaks = ["pakchunkzznative1-iosclient_p.pak", "pakchunkzznative1-iosclient_p.sig",
+                                    "pakchunkzznative2-iosclient_p.pak", "pakchunkzznative2-iosclient_p.sig"]
+    static let stockOnlyPaks = ["pakchunkzznative"]
 
     static func savedManifestAddress() -> String {
         let saved = UserDefaults.standard.string(forKey: EchoStore.manifestKey) ?? ""
