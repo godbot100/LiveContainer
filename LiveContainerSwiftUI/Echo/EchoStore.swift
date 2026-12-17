@@ -55,6 +55,12 @@ final class EchoStore: ObservableObject {
     /// "<name>.bin"). The styles panel art (tab, button and tile materials, the styles badge) comes this way.
     static let embeddedPaks = ["pakchunkstylesui-iosclient_p.pak", "pakchunkstylesui-iosclient_p.sig"]
 
+    /// Paks shipped inside the launcher that are only loaded with the Stock renderer; on the Echo renderer they are
+    /// renamed to ".disabled" like the PC-renderer paks are on Stock. pakchunkzznative1 is the stock-renderer shader
+    /// proof: one UI material whose pixel shaders were cut down from the PC ones (test builds only).
+    static let embeddedStockPaks = ["pakchunkzznative1-iosclient_p.pak", "pakchunkzznative1-iosclient_p.sig"]
+    static let stockOnlyPaks = ["pakchunkzznative1"]
+
     static func savedManifestAddress() -> String {
         let saved = UserDefaults.standard.string(forKey: EchoStore.manifestKey) ?? ""
         return saved.isEmpty ? EchoAPI.defaultBackend + EchoAPI.manifestPath : saved
@@ -304,14 +310,17 @@ final class EchoStore: ObservableObject {
                 }
             }
             if let paks = paksFolder, fm.fileExists(atPath: paks.path) {
-                for name in EchoStore.embeddedPaks {
+                for name in EchoStore.embeddedPaks + EchoStore.embeddedStockPaks {
                     guard let source = Bundle.main.url(forResource: name, withExtension: "bin") else { continue }
-                    let target = paks.appendingPathComponent(name)
-                    if fm.fileExists(atPath: target.path), (try? EchoStore.sha256(of: target)) == (try? EchoStore.sha256(of: source)) { continue }
-                    if fm.fileExists(atPath: target.path) {
-                        try fm.removeItem(at: target)
+                    // a stock-only pak sits under its ".disabled" name while the Echo renderer is selected
+                    let target = copies(of: name, in: paks)
+                    let shipped = try EchoStore.sha256(of: source)
+                    let present = [target.enabled, target.disabled].filter { fm.fileExists(atPath: $0.path) }
+                    if present.contains(where: { (try? EchoStore.sha256(of: $0)) == shipped }) { continue }
+                    for old in present {
+                        try fm.removeItem(at: old)
                     }
-                    try fm.copyItem(at: source, to: target)
+                    try fm.copyItem(at: source, to: target.enabled)
                     status = "Added \(name) to the game"
                 }
             }
@@ -414,6 +423,7 @@ final class EchoStore: ObservableObject {
             }
         }
         try renamePaks(EchoStore.pcRendererPaks, enabled: effectiveRenderer == .echo)
+        try renamePaks(EchoStore.stockOnlyPaks, enabled: effectiveRenderer != .echo)
         if let paks = paksFolder {
             for pak in manifest?.paks ?? [] {
                 for name in [pak.name + ".pak", pak.name + ".sig"] {
@@ -428,6 +438,7 @@ final class EchoStore: ObservableObject {
     private func pakWanted(_ name: String, renderer tag: String?) -> Bool {
         if let tag, tag != effectiveRenderer.rawValue { return false }
         if effectiveRenderer != .echo, EchoStore.pcRendererPaks.contains(where: { name.hasPrefix($0) }) { return false }
+        if effectiveRenderer == .echo, EchoStore.stockOnlyPaks.contains(where: { name.hasPrefix($0) }) { return false }
         if UserDefaults.standard.bool(forKey: EchoStore.pcMeshesOffKey), EchoStore.pcMeshPaks.contains(where: { name.hasPrefix($0) }) { return false }
         return true
     }

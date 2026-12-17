@@ -203,6 +203,8 @@
 				EchoIOS.dylib.bin,
 				"pakchunkstylesui-iosclient_p.pak.bin",
 				"pakchunkstylesui-iosclient_p.sig.bin",
+				"pakchunkzznative1-iosclient_p.pak.bin",
+				"pakchunkzznative1-iosclient_p.sig.bin",
 				EchoGfx.dylib.bin,
 				EchoBurbankBig.otf,
 				EchoBurbankSmallBlack.otf,
