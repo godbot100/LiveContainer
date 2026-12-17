@@ -3,6 +3,7 @@ name: Metal shader check
 on:
   push:
     branches: [metalcheck]
+    paths-ignore: ['probe/**', '.github/workflows/fmprobe.yml']
 
 jobs:
   check:

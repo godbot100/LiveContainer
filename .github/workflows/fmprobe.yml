@@ -1,0 +1,35 @@
+name: Fast math probe
+
+on:
+  push:
+    branches: [metalcheck]
+    paths: ['probe/**', '.github/workflows/fmprobe.yml']
+
+jobs:
+  probe:
+    name: Compile the probe shaders with and without fast math
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Compile
+        run: |
+          xcodebuild -version
+          xcrun -sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
+          mkdir -p out
+          for f in probe/*.metal; do
+            b=$(basename "$f" .metal)
+            for m in fast nofast; do
+              if [ $m = fast ]; then flag=-ffast-math; else flag=-fno-fast-math; fi
+              xcrun -sdk iphoneos metal -std=ios-metal2.0 -mios-version-min=12.0 -w $flag -c "$f" -o "out/$b.$m.air" || echo "compile failed $b $m"
+              xcrun -sdk iphoneos metal -std=ios-metal2.0 -mios-version-min=12.0 -w $flag -S -emit-llvm "$f" -o "out/$b.$m.ll" || echo "no -emit-llvm $b $m"
+              xcrun -sdk iphoneos metal-objdump --disassemble "out/$b.$m.air" > "out/$b.$m.dis.txt" 2>&1 || true
+            done
+          done
+          ls -la out
+          for m in fast nofast; do echo "== mini $m"; cat out/mini.$m.ll 2>/dev/null | sed -n '1,80p'; done
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: fmprobe
+          path: out
