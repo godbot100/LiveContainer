@@ -211,6 +211,8 @@
 				"pakchunkzznative3-iosclient_p.sig.bin",
 				"pakchunkzznative4-iosclient_p.pak.bin",
 				"pakchunkzznative4-iosclient_p.sig.bin",
+				"pakchunkzznative5-iosclient_p.pak.bin",
+				"pakchunkzznative5-iosclient_p.sig.bin",
 				EchoGfx.dylib.bin,
 				EchoBurbankBig.otf,
 				EchoBurbankSmallBlack.otf,

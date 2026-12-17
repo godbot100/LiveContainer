@@ -60,11 +60,14 @@ final class EchoStore: ObservableObject {
     /// proof: one UI material whose pixel shaders were cut down from the PC ones. pakchunkzznative2, 3 and 4 are the
     /// first batch of world materials (static, instanced and spline meshes) with vertex, pixel, shadow and depth shaders
     /// cut down from the PC ones: 2 and 3 hold the snow-map set, 4 the other map sets and the child instances of the
-    /// converted masters (test builds only).
+    /// converted masters. pakchunkzznative5 is the UI batch: the 161 UI (Slate) materials with their PC shaders as
+    /// stock-renderer maps and their child instances; EchoIOS draws the friends panel with real materials on Stock
+    /// only while this pak is in the paks folder (test builds only).
     static let embeddedStockPaks = ["pakchunkzznative1-iosclient_p.pak", "pakchunkzznative1-iosclient_p.sig",
                                     "pakchunkzznative2-iosclient_p.pak", "pakchunkzznative2-iosclient_p.sig",
                                     "pakchunkzznative3-iosclient_p.pak", "pakchunkzznative3-iosclient_p.sig",
-                                    "pakchunkzznative4-iosclient_p.pak", "pakchunkzznative4-iosclient_p.sig"]
+                                    "pakchunkzznative4-iosclient_p.pak", "pakchunkzznative4-iosclient_p.sig",
+                                    "pakchunkzznative5-iosclient_p.pak", "pakchunkzznative5-iosclient_p.sig"]
     static let stockOnlyPaks = ["pakchunkzznative"]
 
     static func savedManifestAddress() -> String {
