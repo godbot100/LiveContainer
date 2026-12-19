@@ -182,7 +182,8 @@ final class EchoStore: ObservableObject {
         guard let bundle = gameBundle else { return lines.joined(separator: "\n") + "\nno game bundle" }
         lines.append("bundle \(bundle.lastPathComponent)")
         let commandLine = (try? String(contentsOf: bundle.appendingPathComponent("ue4commandline.txt"), encoding: .utf8)) ?? "(missing)"
-        lines.append("commandline: \(commandLine)")
+        let shownCommandLine = commandLine.split(separator: " ").map { $0.hasPrefix("-AUTH_PASSWORD=") ? "-AUTH_PASSWORD=(hidden)" : String($0) }.joined(separator: " ")
+        lines.append("commandline: \(shownCommandLine)")
         let settings = (try? String(contentsOf: bundle.appendingPathComponent("echo-gfx.ini"), encoding: .utf8)) ?? "(missing)"
         lines.append("echo-gfx.ini: \(settings.trimmingCharacters(in: .whitespacesAndNewlines))")
         for folder in [bundle.appendingPathComponent("Frameworks"), tweakFolder] {
@@ -468,6 +469,28 @@ final class EchoStore: ObservableObject {
 
     /// Rewrites the game's command line: everything the launcher manages (the renderer switch and the
     /// arguments the server lists) is taken out and the ones wanted now are put back. Anything else stays.
+    static let autoSignInKey = "EchoAutoSignIn"
+    private static let signInPrefix = "-AUTH_"
+    /// The game sign-in handed over for the launch that is about to happen; never stored.
+    private var launchSignIn: (email: String, password: String)?
+
+    /// Whether the launcher signs the game in by itself (Settings, Account). On unless switched off.
+    var autoSignIn: Bool {
+        UserDefaults.standard.object(forKey: EchoStore.autoSignInKey) as? Bool ?? true
+    }
+
+    /// Called right before the game starts with the account's game sign-in, and with nil whenever the launcher
+    /// opens: the command line carries the sign-in only for the launch itself and loses it again afterwards.
+    func setLaunchSignIn(email: String?, password: String?) {
+        let usable: (String) -> Bool = { !$0.isEmpty && $0.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'"))) == nil }
+        if autoSignIn, let email, let password, usable(email), usable(password) {
+            launchSignIn = (email, password)
+        } else {
+            launchSignIn = nil
+        }
+        try? applyCommandLine()
+    }
+
     private func applyCommandLine() throws {
         guard let file = gameBundle?.appendingPathComponent("ue4commandline.txt"),
               FileManager.default.fileExists(atPath: file.path) else { return }
@@ -481,9 +504,13 @@ final class EchoStore: ObservableObject {
         }
         let current = try String(contentsOf: file, encoding: .utf8)
         let words = current.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\r" }).map(String.init)
-        var updated = words.filter { !managed.contains($0) }
+        var updated = words.filter { !managed.contains($0) && !$0.hasPrefix(EchoStore.signInPrefix) }
         for argument in wanted where !updated.contains(argument) {
             updated.append(argument)
+        }
+        // The game's own automatic sign-in reads these three (the PC launcher passes the same kind of arguments).
+        if let signIn = launchSignIn {
+            updated += ["-AUTH_LOGIN=\(signIn.email)", "-AUTH_PASSWORD=\(signIn.password)", "-AUTH_TYPE=epic"]
         }
         UserDefaults.standard.set(fromServer, forKey: EchoStore.managedArgumentsKey)
         if updated == words { return }

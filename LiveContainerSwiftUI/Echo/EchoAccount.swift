@@ -132,16 +132,71 @@ struct EchoStat: Identifiable {
     var value: String
 }
 
+/// One stats period of a profile ("Season 3", "All time"): the backend's raw counters, keyed `br_<stat>_pc_m0_<mode code>`.
+struct EchoStatPeriod: Identifiable {
+    var id: String
+    var label: String
+    var counters: [String: Double]
+}
+
+/// The mode filter of the stats page, the same four as the PC launcher (renderer/tab-profile.js PROFILE_MODES).
+struct EchoStatMode {
+    var label: String
+    var codes: [String]
+
+    static let all = [
+        EchoStatMode(label: "All", codes: ["p2", "p10", "p9"]),
+        EchoStatMode(label: "Solo", codes: ["p2"]),
+        EchoStatMode(label: "Duos", codes: ["p10"]),
+        EchoStatMode(label: "Squads", codes: ["p9"]),
+    ]
+}
+
 struct EchoProfile {
     var accountId: String
     var username: String
     var skin: URL?
+    var accountLevel: Int?
     var level: Int?
     var tier: Int?
     var friendCount: Int
     var relationship: String
-    var stats: [EchoStat]
+    var periods: [EchoStatPeriod]
+    var currentPeriod: Int
     var locker: [EchoLockerSection]
+
+    static func number(_ value: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 0
+        return formatter.string(from: NSNumber(value: value)) ?? String(Int(value))
+    }
+
+    private static func sum(_ counters: [String: Double], _ stat: String, _ codes: [String]) -> Double {
+        codes.reduce(0) { $0 + (counters["br_\(stat)_pc_m0_\($1)"] ?? 0) }
+    }
+
+    /// Matches of a period across every mode, for the summary row.
+    static func matches(_ counters: [String: Double]) -> Double {
+        sum(counters, "matchesplayed", EchoStatMode.all[0].codes)
+    }
+
+    /// The six tiles of one mode, worked out as the PC launcher does (_profileModeCells).
+    static func tiles(_ counters: [String: Double], mode: EchoStatMode) -> [EchoStat] {
+        let matches = sum(counters, "matchesplayed", mode.codes)
+        let wins = sum(counters, "placetop1", mode.codes)
+        let kills = sum(counters, "kills", mode.codes)
+        let minutes = sum(counters, "minutesplayed", mode.codes)
+        let deaths = max(matches - wins, 0)
+        return [
+            EchoStat(id: "wins", label: "Wins", value: number(wins)),
+            EchoStat(id: "winrate", label: "Win %", value: matches > 0 ? String(format: "%.1f%%", wins / matches * 100) : "0%"),
+            EchoStat(id: "kills", label: "Kills", value: number(kills)),
+            EchoStat(id: "kd", label: "K/D", value: deaths > 0 ? String(format: "%.2f", kills / deaths) : number(kills)),
+            EchoStat(id: "matches", label: "Matches", value: number(matches)),
+            EchoStat(id: "time", label: "Time played", value: number((minutes / 60).rounded()) + "h"),
+        ]
+    }
 }
 
 struct EchoShopItem: Identifiable {
@@ -371,15 +426,18 @@ final class EchoAccount: ObservableObject {
               let fields = await get("/launcher/players/\(accountId)/profile") as? [String: Any] else { return nil }
         let levels = fields["levels"] as? [String: Any] ?? [:]
         let sections = fields["locker"] as? [[String: Any]] ?? []
+        let periods = EchoAccount.statPeriods(fields)
         return EchoProfile(
             accountId: accountId,
             username: fields["username"] as? String ?? "",
             skin: EchoAccount.url(fields["skinUrl"]),
+            accountLevel: EchoAccount.int(levels["accountLevel"]),
             level: EchoAccount.int(levels["level"]),
             tier: EchoAccount.int(levels["tier"]),
             friendCount: EchoAccount.int(fields["friendCount"]) ?? 0,
             relationship: fields["relationship"] as? String ?? "",
-            stats: EchoAccount.stats(fields["stats"] as? [String: Any] ?? [:], prefix: ""),
+            periods: periods.list,
+            currentPeriod: periods.current,
             locker: sections.enumerated().map { index, section in
                 let label = section["label"] as? String ?? "Items"
                 return EchoLockerSection(id: "\(index)-\(label)", label: label,
@@ -387,28 +445,30 @@ final class EchoAccount: ObservableObject {
             })
     }
 
-    /// Every number in the stats object becomes a tile; nested groups (per mode) are flattened one level.
-    private static func stats(_ fields: [String: Any], prefix: String) -> [EchoStat] {
-        var found: [EchoStat] = []
-        for key in fields.keys.sorted() {
-            let label = (prefix.isEmpty ? "" : prefix + " ") + readable(key)
-            if let group = fields[key] as? [String: Any] {
-                if prefix.isEmpty { found += stats(group, prefix: readable(key)) }
-            } else if let number = fields[key] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
-                let value = number.doubleValue
-                found.append(EchoStat(id: label, label: label, value: value == value.rounded() ? String(Int(value)) : String(format: "%.2f", value)))
-            }
+    /// The numbers of one stats object, by key.
+    private static func counters(_ fields: Any?) -> [String: Double]? {
+        guard let fields = fields as? [String: Any] else { return nil }
+        var found: [String: Double] = [:]
+        for (key, value) in fields {
+            if let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() { found[key] = number.doubleValue }
         }
         return found
     }
 
-    private static func readable(_ key: String) -> String {
-        var words = ""
-        for character in key {
-            if character.isUppercase, !words.isEmpty { words += " " }
-            words.append(character == "_" ? " " : character)
+    /// The profile's stats periods in the PC launcher's order: each listed season, then "All time". A profile that
+    /// only carries the single `stats` object gets that as its one period. `current` is the season the backend names.
+    private static func statPeriods(_ fields: [String: Any]) -> (list: [EchoStatPeriod], current: Int) {
+        var list: [EchoStatPeriod] = []
+        if let periods = fields["periods"] as? [String: Any] {
+            for season in fields["seasons"] as? [Any] ?? [] {
+                let id = (season as? String) ?? (season as? NSNumber)?.stringValue ?? ""
+                if !id.isEmpty, let found = counters(periods[id]) { list.append(EchoStatPeriod(id: id, label: "Season \(id)", counters: found)) }
+            }
+            if let found = counters(periods["all"]) { list.append(EchoStatPeriod(id: "all", label: "All time", counters: found)) }
         }
-        return words.prefix(1).uppercased() + words.dropFirst().lowercased()
+        if list.isEmpty, let found = counters(fields["stats"]) { list.append(EchoStatPeriod(id: "stats", label: "", counters: found)) }
+        let season = (fields["season"] as? String) ?? (fields["season"] as? NSNumber)?.stringValue ?? ""
+        return (list, list.firstIndex { $0.id == season } ?? 0)
     }
 
     func refreshProfile() async {

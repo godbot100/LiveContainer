@@ -313,6 +313,23 @@ struct EchoStorePage: View {
 struct EchoProfileBody: View {
     var profile: EchoProfile
     @State private var tab = 0
+    @State private var mode = 0
+    @State private var period = -1
+
+    private var shownPeriod: EchoStatPeriod? {
+        let index = period >= 0 ? period : profile.currentPeriod
+        return profile.periods.indices.contains(index) ? profile.periods[index] : nil
+    }
+
+    private func summary(_ counters: [String: Double]?) -> [EchoStat] {
+        let shown: (Int?) -> String = { $0.map { EchoProfile.number(Double($0)) } ?? "-" }
+        return [
+            EchoStat(id: "accountLevel", label: "Account level", value: shown(profile.accountLevel)),
+            EchoStat(id: "level", label: "Level", value: shown(profile.level)),
+            EchoStat(id: "tier", label: "Tier", value: shown(profile.tier)),
+            EchoStat(id: "matches", label: "Matches", value: counters.map { EchoProfile.number(EchoProfile.matches($0)) } ?? "-"),
+        ]
+    }
 
     var body: some View {
         HStack(spacing: 14) {
@@ -332,14 +349,29 @@ struct EchoProfileBody: View {
         }
         EchoPillPicker(options: ["Stats", "Locker"], selection: $tab)
         if tab == 0 {
-            if profile.stats.isEmpty {
-                EchoEmptyState(icon: .stats, title: "No stats", text: "No matches recorded this season, or stats are hidden.")
-            } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
-                    ForEach(profile.stats) { stat in
+            // The PC launcher's stats page: four summary tiles, the mode and period pills, then six tiles for the choice.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                ForEach(summary(shownPeriod?.counters)) { stat in
+                    EchoStatTile(value: stat.value, label: stat.label)
+                }
+            }
+            if let shown = shownPeriod {
+                HStack(spacing: 10) {
+                    EchoPillPicker(options: EchoStatMode.all.map { $0.label }, selection: $mode)
+                    if profile.periods.count > 1 {
+                        EchoPillPicker(options: profile.periods.map { $0.label }, selection: Binding(
+                            get: { period >= 0 ? period : profile.currentPeriod },
+                            set: { period = $0 }))
+                    }
+                    Spacer()
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                    ForEach(EchoProfile.tiles(shown.counters, mode: EchoStatMode.all[min(mode, EchoStatMode.all.count - 1)])) { stat in
                         EchoStatTile(value: stat.value, label: stat.label)
                     }
                 }
+            } else {
+                EchoEmptyState(icon: .stats, title: "No stats", text: "No matches recorded yet, or stats are hidden.")
             }
         } else {
             if profile.locker.isEmpty {

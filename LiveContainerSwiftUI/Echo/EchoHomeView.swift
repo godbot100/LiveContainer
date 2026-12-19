@@ -45,6 +45,7 @@ enum EchoSettingsPage {
 struct EchoHomeView: View {
     @StateObject private var store = EchoStore()
     @StateObject private var account = EchoAccount()
+    @State private var autoSignIn = UserDefaults.standard.object(forKey: EchoStore.autoSignInKey) as? Bool ?? true
     @StateObject private var music = EchoMusic()
     @EnvironmentObject private var sharedModel: SharedModel
     @AppStorage(EchoTheme.themeKey) private var themeName = "Timeless"
@@ -416,6 +417,16 @@ struct EchoHomeView: View {
                         showPassword.toggle()
                     }
                     .buttonStyle(EchoButtonStyle(kind: .ghost))
+                    Toggle(isOn: Binding(get: { autoSignIn }, set: { on in
+                        autoSignIn = on
+                        UserDefaults.standard.set(on, forKey: EchoStore.autoSignInKey)
+                    })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Sign in to the game automatically").font(EchoTheme.label(14, weight: 600)).foregroundColor(.white)
+                            Text("Play passes this sign-in to the game, so its login screen is skipped.").font(EchoTheme.label(12)).foregroundColor(EchoTheme.dim)
+                        }
+                    }
+                    .tint(EchoTheme.accent)
                 }
                 Button("Sign out") {
                     account.signOut()
@@ -563,6 +574,8 @@ struct EchoHomeView: View {
             if await store.refresh() { changedGame = true }
         }
         reloadMods()
+        // the launcher is open, so no launch is under way: the sign-in is taken off the game's command line
+        store.setLaunchSignIn(email: nil, password: nil)
         if changedGame, let game {
             do {
                 try await game.forceResign()
@@ -579,6 +592,11 @@ struct EchoHomeView: View {
         // every launch asks the server for new libraries and paks first; a failed check never blocks the game
         await prepareClient(checkServer: true)
         store.ensureClientSetting("PcNativeWrap", true, in: gameContainer)
+        // the game signs in by itself with the account's game sign-in; fetched now if the page has not loaded it yet
+        if account.signedIn, account.gameEmail.isEmpty, store.autoSignIn {
+            await account.refreshProfile()
+        }
+        store.setLaunchSignIn(email: account.signedIn ? account.gameEmail : nil, password: account.signedIn ? account.gamePassword : nil)
         // A JIT launch is carried out by the app list screen, which only exists once it has been shown.
         // Without it LiveContainer's launch call returns without doing anything.
         if game.appInfo.isJITNeeded, game.delegate == nil {
@@ -588,6 +606,7 @@ struct EchoHomeView: View {
         do {
             try await game.runApp()
         } catch {
+            store.setLaunchSignIn(email: nil, password: nil)
             launchError = error.localizedDescription
             return
         }

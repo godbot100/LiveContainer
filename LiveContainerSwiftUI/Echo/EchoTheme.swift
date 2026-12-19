@@ -360,8 +360,9 @@ struct EchoStatTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(EchoTheme.heading(30)).foregroundColor(.white)
-            Text(label).font(EchoTheme.label(12)).foregroundColor(EchoTheme.dim)
+            // label above the number, as the PC launcher's tiles have it
+            Text(label.uppercased()).font(EchoTheme.label(11, weight: 600)).foregroundColor(EchoTheme.dim)
+            Text(value).font(EchoTheme.heading(30)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.6)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
