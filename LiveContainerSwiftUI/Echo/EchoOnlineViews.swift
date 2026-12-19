@@ -282,17 +282,98 @@ struct EchoItemGrid: View {
     }
 }
 
+/// Store packs as cards: the pack's own colours, its art, its name and a price bar. A tap opens the payment page.
+struct EchoPackGrid: View {
+    @ObservedObject var account: EchoAccount
+    var packs: [EchoStorePack]
+    @Environment(\.openURL) private var openURL
+    @State private var opening = ""
+
+    private func color(_ hex: String, fallback: Color) -> Color {
+        let digits = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return fallback }
+        return Color(red: Double((value >> 16) & 0xff) / 255, green: Double((value >> 8) & 0xff) / 255, blue: Double(value & 0xff) / 255)
+    }
+
+    /// The card name as the PC store shows it: without a trailing "Pack".
+    private func shortName(_ pack: EchoStorePack) -> String {
+        let name = pack.title.replacingOccurrences(of: "\\s+pack$", with: "", options: [.regularExpression, .caseInsensitive])
+        return name.isEmpty ? pack.title : name
+    }
+
+    private func buy(_ pack: EchoStorePack) {
+        guard opening.isEmpty, !account.owns(pack) else { return }
+        opening = pack.id
+        Task {
+            if let url = await account.purchaseURL(for: pack) {
+                openURL(url)
+            }
+            opening = ""
+        }
+    }
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
+            ForEach(packs) { pack in
+                Button(action: { buy(pack) }) {
+                    VStack(spacing: 0) {
+                        Color.clear
+                            .aspectRatio(0.68, contentMode: .fit)
+                            .background(LinearGradient(colors: [color(pack.colorA, fallback: EchoTheme.accent), color(pack.colorB, fallback: EchoTheme.accent.opacity(0.4))], startPoint: .top, endPoint: .bottom))
+                            .overlay(EchoRemoteImage(url: pack.image, icon: .store))
+                            .overlay(
+                                Text(shortName(pack).uppercased())
+                                    .font(EchoTheme.heading(18))
+                                    .foregroundColor(.white)
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 6)
+                                    .background(Color.black.opacity(0.35)),
+                                alignment: .bottom)
+                            .clipped()
+                        Text(account.owns(pack) ? "OWNED" : (opening == pack.id ? "OPENING" : pack.price))
+                            .font(EchoTheme.heading(20))
+                            .foregroundColor(Color(red: 0.10, green: 0.09, blue: 0.18))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(account.owns(pack) ? EchoTheme.green : EchoTheme.yellow)
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(account.owns(pack) || !account.storeCheckout)
+            }
+        }
+    }
+}
+
 struct EchoStorePage: View {
     @ObservedObject var account: EchoAccount
 
     var body: some View {
-        EchoPageHeader(title: "Store", subtitle: "Today's item shop. Items are bought in game.")
+        EchoPageHeader(title: "Store", subtitle: "Every purchase supports Echo! Packs are paid for in your browser.")
         if !account.signedIn {
-            EchoSignInPrompt(account: account, text: "Sign in to see the item shop.")
+            EchoSignInPrompt(account: account, text: "Sign in to see the store.")
         } else {
             if let vbucks = account.vbucks {
                 EchoStatTile(value: "\(vbucks)", label: "V-Bucks")
             }
+            if !account.storePacks.isEmpty {
+                EchoSectionTitle(text: "Supporter packs")
+                EchoPackGrid(account: account, packs: account.storePacks)
+            }
+            if !account.storeStarter.isEmpty {
+                EchoSectionTitle(text: "Starter packs")
+                EchoPackGrid(account: account, packs: account.storeStarter)
+            }
+            if !account.storeVbucks.isEmpty {
+                EchoSectionTitle(text: "V-Bucks")
+                EchoPackGrid(account: account, packs: account.storeVbucks)
+            }
+            if !account.storeCheckout && !(account.storePacks.isEmpty && account.storeStarter.isEmpty && account.storeVbucks.isEmpty) {
+                Text("Payments are switched off on the server right now.").font(EchoTheme.label(12)).foregroundColor(EchoTheme.dim)
+            }
+            EchoSectionTitle(text: "Item shop")
             if account.shopFeatured.isEmpty && account.shopDaily.isEmpty {
                 EchoEmptyState(icon: .store, title: "Shop closed", text: "The item shop is empty right now.")
             }

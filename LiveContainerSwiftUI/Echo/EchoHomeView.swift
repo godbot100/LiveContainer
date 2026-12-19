@@ -33,9 +33,12 @@ enum EchoPage: Int, CaseIterable, Identifiable {
 }
 
 /// A graphics change that needs the performance warning before it is applied.
-enum EchoGraphicsChange: Identifiable {
-    case pcRenderer, pcMeshes
-    var id: Int { self == .pcRenderer ? 0 : 1 }
+/// One choice of the single graphics picker: which renderer, and whether the PC meshes are on.
+struct EchoGraphicsLevel: Identifiable, Equatable {
+    var title: String
+    var echo: Bool
+    var meshes: Bool
+    var id: String { title }
 }
 
 enum EchoSettingsPage {
@@ -59,7 +62,7 @@ struct EchoHomeView: View {
     @State private var report = ""
     @State private var lockerStyles = true
     @State private var pcMenus = true
-    @State private var graphicsWarning: EchoGraphicsChange?
+    @State private var graphicsWarning: EchoGraphicsLevel?
 
     private var game: LCAppModel? {
         sharedModel.apps.first { app in
@@ -96,18 +99,11 @@ struct EchoHomeView: View {
             }
         }
         .id(themeName)
-        .alert(item: $graphicsWarning) { change in
+        .alert(item: $graphicsWarning) { level in
             Alert(
                 title: Text("Performance warning"),
-                message: Text("PC-level \(change == .pcRenderer ? "shaders" : "meshes") are much heavier than the stock ones. Expect a lower frame rate, faster battery drain and a device that can get hot. Take a break if it becomes uncomfortable to hold."),
-                primaryButton: .default(Text("Turn on")) {
-                    if change == .pcRenderer {
-                        store.setRenderer(.echo)
-                        reloadMods()
-                    } else {
-                        store.setPcMeshes(true)
-                    }
-                },
+                message: Text("\(level.title) graphics are much heavier than the stock ones. Expect a lower frame rate, faster battery drain and a device that can get hot. Take a break if it becomes uncomfortable to hold."),
+                primaryButton: .default(Text("Turn on")) { applyGraphics(level) },
                 secondaryButton: .cancel())
         }
         .preferredColorScheme(.dark)
@@ -242,7 +238,7 @@ struct EchoHomeView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     graphicsControls
                 }
-                .frame(maxWidth: 360, alignment: .leading)
+                .frame(maxWidth: 460, alignment: .leading)
             }
             if !launchError.isEmpty {
                 Text(launchError).font(EchoTheme.label(13)).foregroundColor(EchoTheme.red)
@@ -255,31 +251,38 @@ struct EchoHomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Renderer and mesh switches, shared by Home and Settings. Turning a PC option on asks first.
+    /// The graphics choices this game build offers, lightest first.
+    private var graphicsLevels: [EchoGraphicsLevel] {
+        var levels = [EchoGraphicsLevel(title: "Stock", echo: false, meshes: false)]
+        if store.gameHasPcMeshes { levels.append(EchoGraphicsLevel(title: "PC meshes", echo: false, meshes: true)) }
+        if store.gameHasPcShaders { levels.append(EchoGraphicsLevel(title: "PC shaders", echo: true, meshes: false)) }
+        if store.gameHasPcMeshes && store.gameHasPcShaders { levels.append(EchoGraphicsLevel(title: "Full PC", echo: true, meshes: true)) }
+        return levels
+    }
+
+    private func applyGraphics(_ level: EchoGraphicsLevel) {
+        if (store.renderer == .echo) != level.echo {
+            store.setRenderer(level.echo ? .echo : .stock)
+        }
+        if store.gameHasPcMeshes, store.pcMeshesEnabled != level.meshes {
+            store.setPcMeshes(level.meshes)
+        }
+        reloadMods()
+    }
+
+    /// One picker for the renderer and the PC meshes, shared by Home and Settings. A heavier choice asks first.
     @ViewBuilder
     private var graphicsControls: some View {
-        if store.gameHasPcShaders {
-            EchoPillPicker(options: EchoRenderer.allCases.map { $0.title }, selection: Binding(
-                get: { EchoRenderer.allCases.firstIndex(of: store.renderer) ?? 0 },
+        let levels = graphicsLevels
+        if levels.count > 1 {
+            Text("GRAPHICS").font(EchoTheme.caps(13)).foregroundColor(EchoTheme.dim)
+            EchoPillPicker(options: levels.map { $0.title }, selection: Binding(
+                get: { levels.firstIndex { $0.echo == (store.renderer == .echo) && $0.meshes == store.pcMeshesEnabled } ?? 0 },
                 set: { index in
-                    if EchoRenderer.allCases[index] == .echo {
-                        if store.renderer != .echo { graphicsWarning = .pcRenderer }
-                    } else {
-                        store.setRenderer(.stock)
-                        reloadMods()
-                    }
+                    let level = levels[index]
+                    let heavier = (level.echo && store.renderer != .echo) || (level.meshes && !store.pcMeshesEnabled)
+                    if heavier { graphicsWarning = level } else { applyGraphics(level) }
                 }))
-        }
-        if store.gameHasPcMeshes {
-            Toggle(isOn: Binding(get: { store.pcMeshesEnabled }, set: { on in
-                if on { graphicsWarning = .pcMeshes } else { store.setPcMeshes(false) }
-            })) {
-                Text("HIGH-QUALITY PC MESHES").font(EchoTheme.caps(14)).foregroundColor(.white)
-            }
-            .tint(EchoTheme.accent)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .echoSurface()
         }
         if store.effectiveRenderer == .echo || store.pcMeshesEnabled {
             Text("PC-level graphics are on: lower frame rate, more battery use, and the device can get hot.")

@@ -199,6 +199,31 @@ struct EchoProfile {
     }
 }
 
+/// Something the Echo store sells for real money: a supporter pack, a starter pack or a V-Bucks offer.
+/// Payment happens in the browser, on the server's own purchase page.
+struct EchoStorePack: Identifiable {
+    var id: String
+    var offerId: String
+    var title: String
+    var detail: String
+    var image: URL?
+    var priceCents: Int
+    var currency: String
+    var monthly: Bool
+    var canBeOwned: Bool
+    var colorA: String
+    var colorB: String
+
+    var price: String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencyCode = currency.uppercased()
+        formatter.locale = Locale(identifier: "en_GB")
+        let text = formatter.string(from: NSNumber(value: Double(priceCents) / 100)) ?? "\(Double(priceCents) / 100) \(currency.uppercased())"
+        return monthly ? text + "/mo" : text
+    }
+}
+
 struct EchoShopItem: Identifiable {
     var id: String
     var name: String
@@ -237,6 +262,11 @@ final class EchoAccount: ObservableObject {
     @Published private(set) var playersInMatch = 0
     @Published private(set) var playersInQueue = 0
     @Published private(set) var shopFeatured: [EchoShopItem] = []
+    @Published private(set) var storePacks: [EchoStorePack] = []
+    @Published private(set) var storeStarter: [EchoStorePack] = []
+    @Published private(set) var storeVbucks: [EchoStorePack] = []
+    @Published private(set) var storeOwned: Set<String> = []
+    @Published private(set) var storeCheckout = false
     @Published private(set) var shopDaily: [EchoShopItem] = []
     @Published private(set) var friends: [EchoFriend] = []
     @Published private(set) var ownProfile: EchoProfile?
@@ -336,6 +366,11 @@ final class EchoAccount: ObservableObject {
         news = []
         servers = []
         shopFeatured = []
+        storePacks = []
+        storeStarter = []
+        storeVbucks = []
+        storeOwned = []
+        storeCheckout = false
         shopDaily = []
         friends = []
         ownProfile = nil
@@ -402,6 +437,7 @@ final class EchoAccount: ObservableObject {
         await refreshNews()
         await refreshServers()
         await refreshShop()
+        await refreshStore()
         await refreshFriends()
         if !accountId.isEmpty {
             ownProfile = await profile(of: accountId)
@@ -522,6 +558,61 @@ final class EchoAccount: ObservableObject {
         let featured = panels.flatMap { $0["items"] as? [[String: Any]] ?? [] }
         shopFeatured = EchoAccount.shopItems(featured, prefix: "featured")
         shopDaily = EchoAccount.shopItems(fields["daily"] as? [[String: Any]] ?? [], prefix: "daily")
+    }
+
+    /// The Echo store, as the PC launcher shows it: supporter packs, starter packs and V-Bucks offers.
+    func refreshStore() async {
+        if let fields = await get("/launcher/store/owned") as? [String: Any], let owned = fields["owned"] as? [String] {
+            storeOwned = Set(owned.map { $0.uppercased() })
+        }
+        guard let fields = await get("/launcher/store/packs") as? [String: Any] else { return }
+        let sorted = (fields["packs"] as? [[String: Any]] ?? []).sorted { (EchoAccount.int($0["sortPriority"]) ?? 0) < (EchoAccount.int($1["sortPriority"]) ?? 0) }
+        storePacks = EchoAccount.storePacks(sorted, prefix: "pack")
+        storeStarter = EchoAccount.storePacks(fields["starter"] as? [[String: Any]] ?? [], prefix: "starter")
+        storeVbucks = EchoAccount.storePacks(fields["vbucks"] as? [[String: Any]] ?? [], prefix: "vbucks")
+        storeCheckout = fields["checkout"] as? Bool ?? false
+    }
+
+    private static func storePacks(_ rows: [[String: Any]], prefix: String) -> [EchoStorePack] {
+        rows.compactMap { row in
+            guard let offerId = row["offerId"] as? String, !offerId.isEmpty, let cents = int(row["priceCents"]), cents > 0 else { return nil }
+            let vbucks = int(row["vbucks"]) ?? 0
+            let isVbucks = prefix == "vbucks"
+            if isVbucks && vbucks <= 0 { return nil }
+            let monthly = (row["billing"] as? String) == "monthly"
+            let title = isVbucks ? "\(EchoProfile.number(Double(vbucks))) V-Bucks" : (row["title"] as? String ?? "Pack")
+            return EchoStorePack(
+                id: "\(prefix)-\(offerId)",
+                offerId: offerId,
+                title: title,
+                detail: row["contents"] as? String ?? "",
+                image: url(row["image"]),
+                priceCents: cents,
+                currency: row["currency"] as? String ?? "usd",
+                monthly: monthly,
+                canBeOwned: !isVbucks && !monthly && (row["repeatable"] as? Bool ?? false) == false,
+                colorA: row["colorA"] as? String ?? "",
+                colorB: row["colorB"] as? String ?? "")
+        }
+    }
+
+    func owns(_ pack: EchoStorePack) -> Bool {
+        pack.canBeOwned && storeOwned.contains(pack.offerId.uppercased())
+    }
+
+    /// The server's purchase page for a pack, opened in the browser. The single-use ticket proves the account to
+    /// that page; without one the page asks the buyer to sign in.
+    func purchaseURL(for pack: EchoStorePack) async -> URL? {
+        guard signedIn, !accountId.isEmpty, var parts = URLComponents(string: "\(EchoAPI.backend)/purchase") else { return nil }
+        var items = [URLQueryItem(name: "accountId", value: accountId), URLQueryItem(name: "direct", value: "1"), URLQueryItem(name: "offers", value: pack.offerId)]
+        if let token, let reply = try? await EchoAPI.send("/launcher/checkout/ticket", method: "POST", token: token, json: [:]),
+           reply.status == 200, let fields = reply.body as? [String: Any], let ticket = fields["ticket"] as? String,
+           ticket.count == 64, ticket.allSatisfy({ $0.isHexDigit }) {
+            items.append(URLQueryItem(name: "ticket", value: ticket))
+        }
+        parts.queryItems = items
+        guard let url = parts.url, url.scheme?.lowercased() == "https" else { return nil }
+        return url
     }
 
     private static func shopItems(_ rows: [[String: Any]], prefix: String) -> [EchoShopItem] {
