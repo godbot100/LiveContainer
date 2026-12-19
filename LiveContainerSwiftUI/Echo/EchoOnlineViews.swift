@@ -341,6 +341,7 @@ struct EchoPackPage: View {
     var back: () -> Void
     @Environment(\.openURL) private var openURL
     @State private var opening = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var owned: Bool { account.owns(pack) }
 
@@ -377,50 +378,63 @@ struct EchoPackPage: View {
             }
             .buttonStyle(.plain)
         }
-        HStack(alignment: .top, spacing: 24) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(pack.repeatable && !pack.monthly ? "YOU GET, EVERY TIME YOU BUY IT" : "YOU GET")
-                    .font(EchoTheme.caps(12)).foregroundColor(EchoTheme.dim)
-                ForEach(Array(pack.perks(owned: owned).enumerated()), id: \.offset) { _, perk in
-                    HStack(spacing: 10) {
-                        Text("-").font(EchoTheme.label(14, weight: 600)).foregroundColor(EchoTheme.accent)
-                        Text(perk).font(EchoTheme.label(14, weight: 600)).foregroundColor(.white).lineLimit(2)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .echoSurface(radius: 100)
-                }
-                Button(action: buy) {
-                    HStack {
-                        Text(owned ? "Owned" : (opening ? "Opening" : "Purchase")).font(EchoTheme.label(16, weight: 700))
-                        Spacer()
-                        if !owned { Text(pack.price).font(EchoTheme.label(16, weight: 700)) }
-                    }
-                    .foregroundColor(owned ? Color(red: 0.10, green: 0.09, blue: 0.18) : EchoTheme.accentInk)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 14)
-                    .background(owned ? EchoTheme.owned : EchoTheme.accent)
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(owned || opening || !account.storeCheckout)
-                .padding(.top, 8)
-                Text(account.storeCheckout || owned ? note : "Payments are switched off on the server right now.")
-                    .font(EchoTheme.label(11)).foregroundColor(EchoTheme.dim).fixedSize(horizontal: false, vertical: true)
+        if sizeClass == .compact {
+            // a phone: the art first, then the list at full width
+            art.frame(height: 300)
+            details
+        } else {
+            HStack(alignment: .top, spacing: 24) {
+                details.frame(maxWidth: 380, alignment: .leading)
+                // the art takes all the room right of the list, as tall as the list itself
+                art.frame(minHeight: 600, maxHeight: .infinity)
             }
-            .frame(maxWidth: 380, alignment: .leading)
-            // the art takes all the room right of the list, as tall as the list itself
-            Color.clear
-                .frame(maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
-                .overlay(
-                    AsyncImage(url: pack.image) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFit()
-                        } else {
-                            Color.clear
-                        }
-                    })
+        }
+    }
+
+    private var art: some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .overlay(
+                AsyncImage(url: pack.image) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFit()
+                    } else {
+                        Color.clear
+                    }
+                })
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(pack.repeatable && !pack.monthly ? "YOU GET, EVERY TIME YOU BUY IT" : "YOU GET")
+                .font(EchoTheme.caps(12)).foregroundColor(EchoTheme.dim)
+            ForEach(Array(pack.perks(owned: owned).enumerated()), id: \.offset) { _, perk in
+                HStack(spacing: 10) {
+                    Text("-").font(EchoTheme.label(14, weight: 600)).foregroundColor(EchoTheme.accent)
+                    Text(perk).font(EchoTheme.label(14, weight: 600)).foregroundColor(.white).lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .echoSurface(radius: 100)
+            }
+            Button(action: buy) {
+                HStack {
+                    Text(owned ? "Owned" : (opening ? "Opening" : "Purchase")).font(EchoTheme.label(16, weight: 700))
+                    Spacer()
+                    if !owned { Text(pack.price).font(EchoTheme.label(16, weight: 700)) }
+                }
+                .foregroundColor(owned ? Color(red: 0.10, green: 0.09, blue: 0.18) : EchoTheme.accentInk)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+                .background(owned ? EchoTheme.owned : EchoTheme.accent)
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(owned || opening || !account.storeCheckout)
+            .padding(.top, 8)
+            Text(account.storeCheckout || owned ? note : "Payments are switched off on the server right now.")
+                .font(EchoTheme.label(11)).foregroundColor(EchoTheme.dim).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
