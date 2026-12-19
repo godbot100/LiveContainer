@@ -463,7 +463,8 @@ struct EchoHomeView: View {
             backHeader("Downloads", "Optional content. Install what you want, remove it again at any time")
             ForEach(EchoOptionalContent.allCases) { content in
                 let installed = store.optionalInstalled(content)
-                let offered = !store.optionalPaks(content).isEmpty
+                // offered as plain paks or as encrypted ones; the server now sends the PC content encrypted only
+                let offered = !store.optionalPaks(content).isEmpty || !store.encryptedPaks(content).isEmpty
                 let size = store.optionalSize(content)
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -479,6 +480,15 @@ struct EchoHomeView: View {
                         Button(action: {
                             Task {
                                 await store.setOptional(content, installed: !installed)
+                                // encrypted content goes into the game's data folder, so it is fetched (or removed) now
+                                // instead of waiting for the next Play
+                                if !store.encryptedPaks(content).isEmpty, let game {
+                                    game.ensureContainer()
+                                    await store.syncEncryptedPaks(in: gameContainer)
+                                    if store.status.hasPrefix("Downloading") {
+                                        store.status = "\(content.title) \(installed ? "removed" : "installed")"
+                                    }
+                                }
                                 reloadMods()
                             }
                         }) {
