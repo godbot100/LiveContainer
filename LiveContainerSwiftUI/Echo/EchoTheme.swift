@@ -301,11 +301,25 @@ struct EchoPillPicker: View {
     var options: [String]
     @Binding var selection: Int
 
+    /// On a narrow screen the pills never squeeze their text: the row scrolls sideways instead.
     var body: some View {
+        if #available(iOS 16.0, *) {
+            ViewThatFits(in: .horizontal) {
+                row
+                ScrollView(.horizontal, showsIndicators: false) { row }
+            }
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 4) {
             ForEach(options.indices, id: \.self) { index in
                 Button(action: { withAnimation(.easeOut(duration: 0.2)) { selection = index } }) {
                     Text(options[index])
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .font(EchoTheme.label(13, weight: 600))
                         .foregroundColor(selection == index ? EchoTheme.accentInk : .white)
                         .padding(.horizontal, 16)
@@ -361,7 +375,7 @@ struct EchoStatTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             // label above the number, as the PC launcher's tiles have it
-            Text(label.uppercased()).font(EchoTheme.label(11, weight: 600)).foregroundColor(EchoTheme.dim)
+            Text(label.uppercased()).font(EchoTheme.label(11, weight: 600)).foregroundColor(EchoTheme.dim).lineLimit(1).minimumScaleFactor(0.7)
             Text(value).font(EchoTheme.heading(30)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.6)
         }
         .padding(14)

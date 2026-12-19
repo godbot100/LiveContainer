@@ -490,6 +490,16 @@ struct EchoProfileBody: View {
         return profile.periods.indices.contains(index) ? profile.periods[index] : nil
     }
 
+    @ViewBuilder
+    private var statPickers: some View {
+        EchoPillPicker(options: EchoStatMode.all.map { $0.label }, selection: $mode)
+        if profile.periods.count > 1 {
+            EchoPillPicker(options: profile.periods.map { $0.label }, selection: Binding(
+                get: { period >= 0 ? period : profile.currentPeriod },
+                set: { period = $0 }))
+        }
+    }
+
     private func summary(_ counters: [String: Double]?) -> [EchoStat] {
         let shown: (Int?) -> String = { $0.map { EchoProfile.number(Double($0)) } ?? "-" }
         return [
@@ -519,20 +529,23 @@ struct EchoProfileBody: View {
         EchoPillPicker(options: ["Stats", "Locker"], selection: $tab)
         if tab == 0 {
             // The PC launcher's stats page: four summary tiles, the mode and period pills, then six tiles for the choice.
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10)], spacing: 10) {
                 ForEach(summary(shownPeriod?.counters)) { stat in
                     EchoStatTile(value: stat.value, label: stat.label)
                 }
             }
             if let shown = shownPeriod {
-                HStack(spacing: 10) {
-                    EchoPillPicker(options: EchoStatMode.all.map { $0.label }, selection: $mode)
-                    if profile.periods.count > 1 {
-                        EchoPillPicker(options: profile.periods.map { $0.label }, selection: Binding(
-                            get: { period >= 0 ? period : profile.currentPeriod },
-                            set: { period = $0 }))
+                // side by side where there is room (iPad), one under the other on a phone
+                if #available(iOS 16.0, *) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            statPickers
+                            Spacer(minLength: 0)
+                        }
+                        VStack(alignment: .leading, spacing: 10) { statPickers }
                     }
-                    Spacer()
+                } else {
+                    VStack(alignment: .leading, spacing: 10) { statPickers }
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                     ForEach(EchoProfile.tiles(shown.counters, mode: EchoStatMode.all[min(mode, EchoStatMode.all.count - 1)])) { stat in
