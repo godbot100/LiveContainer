@@ -111,7 +111,7 @@ struct EchoHomeView: View {
         .alert(item: $graphicsWarning) { level in
             Alert(
                 title: Text("Performance warning"),
-                message: Text("\(level.title) graphics are much heavier than the stock ones. Expect a lower frame rate, faster battery drain and a device that can get hot. Take a break if it becomes uncomfortable to hold."),
+                message: Text("\(level.title.hasSuffix("Graphics") ? level.title : level.title + " graphics") are much heavier than the stock ones. Expect a lower frame rate, faster battery drain and a device that can get hot. Take a break if it becomes uncomfortable to hold."),
                 primaryButton: .default(Text("Turn on")) { applyGraphics(level) },
                 secondaryButton: .cancel())
         }
@@ -286,7 +286,7 @@ struct EchoHomeView: View {
         var levels = [EchoGraphicsLevel(title: "Stock", echo: false, meshes: false)]
         if store.gameHasPcMeshes { levels.append(EchoGraphicsLevel(title: "PC meshes", echo: false, meshes: true)) }
         if store.gameHasPcShaders { levels.append(EchoGraphicsLevel(title: "PC shaders", echo: true, meshes: false)) }
-        if store.gameHasPcMeshes && store.gameHasPcShaders { levels.append(EchoGraphicsLevel(title: "Full PC", echo: true, meshes: true)) }
+        if store.gameHasPcMeshes && store.gameHasPcShaders { levels.append(EchoGraphicsLevel(title: "Full PC Graphics", echo: true, meshes: true)) }
         return levels
     }
 
