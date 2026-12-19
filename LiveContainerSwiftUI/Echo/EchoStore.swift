@@ -125,6 +125,65 @@ final class EchoStore: ObservableObject {
     /// The converted PC shaders, materials and textures. They only work with the Echo renderer.
     static let pcRendererPaks = ["pakchunkzmetalmrt", "pakchunkpctex"]
 
+    // MARK: optional downloads
+
+    /// Whether the player wants this optional content. Before they have chosen, what is already there stays.
+    func optionalWanted(_ content: EchoOptionalContent) -> Bool {
+        if UserDefaults.standard.object(forKey: content.key) != nil {
+            return UserDefaults.standard.bool(forKey: content.key)
+        }
+        return gameHasPaks(content.prefixes)
+    }
+
+    private func optionalContent(of pak: EchoManifest.Pak) -> EchoOptionalContent? {
+        EchoOptionalContent.allCases.first { content in content.prefixes.contains { pak.name.hasPrefix($0) } }
+    }
+
+    /// The paks of this content the server offers.
+    func optionalPaks(_ content: EchoOptionalContent) -> [EchoManifest.Pak] {
+        (manifest?.paks ?? []).filter { optionalContent(of: $0) == content }
+    }
+
+    func optionalInstalled(_ content: EchoOptionalContent) -> Bool {
+        gameHasPaks(content.prefixes)
+    }
+
+    /// Download size in bytes, when the server says.
+    func optionalSize(_ content: EchoOptionalContent) -> Int64 {
+        optionalPaks(content).reduce(0) { $0 + ($1.pak.size ?? 0) + ($1.sig?.size ?? 0) }
+    }
+
+    /// Installs (downloads) or uninstalls one piece of optional content. Uninstalling deletes its paks only when
+    /// the server offers them, so they can always be fetched again; paks that only came with the game build stay.
+    func setOptional(_ content: EchoOptionalContent, installed: Bool) async {
+        guard !busy else { return }
+        UserDefaults.standard.set(installed, forKey: content.key)
+        if installed {
+            await refresh()
+            return
+        }
+        guard !optionalPaks(content).isEmpty, let folder = paksFolder else {
+            status = "\(content.title) came with this game build and cannot be removed"
+            UserDefaults.standard.removeObject(forKey: content.key)
+            return
+        }
+        do {
+            if content == .pcShaders, renderer == .echo {
+                setRenderer(.stock)
+            }
+            var installedPaks = UserDefaults.standard.dictionary(forKey: EchoStore.serverPaksKey) as? [String: String] ?? [:]
+            for name in pakFiles(content.prefixes) {
+                try FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+                installedPaks[name.hasSuffix(".disabled") ? String(name.dropLast(".disabled".count)) : name] = nil
+            }
+            UserDefaults.standard.set(installedPaks, forKey: EchoStore.serverPaksKey)
+            status = "\(content.title) removed"
+        } catch {
+            status = error.localizedDescription
+        }
+        objectWillChange.send()
+    }
+
     private var paksFolder: URL? {
         gameBundle?.appendingPathComponent("cookeddata/fortnitegame/content/paks")
     }
@@ -606,6 +665,8 @@ final class EchoStore: ObservableObject {
         let paks = manifest.paks ?? []
         for (index, pak) in paks.enumerated() {
             let base = try safeName(pak.name)
+            // optional content is fetched only once the player has installed it (Settings, Downloads)
+            if let content = optionalContent(of: pak), !optionalWanted(content) { continue }
             var parts: [(name: String, file: EchoManifest.RemoteFile)] = [(base + ".pak", pak.pak)]
             if let sig = pak.sig {
                 parts.append((base + ".sig", sig))

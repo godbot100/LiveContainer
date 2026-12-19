@@ -337,7 +337,7 @@ struct EchoPackGrid: View {
                             .foregroundColor(Color(red: 0.10, green: 0.09, blue: 0.18))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
-                            .background(account.owns(pack) ? EchoTheme.green : EchoTheme.yellow)
+                            .background(account.owns(pack) ? EchoTheme.owned : EchoTheme.yellow)
                     }
                 }
                 .buttonStyle(.plain)

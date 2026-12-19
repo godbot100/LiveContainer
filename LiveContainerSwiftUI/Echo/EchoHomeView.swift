@@ -42,7 +42,7 @@ struct EchoGraphicsLevel: Identifiable, Equatable {
 }
 
 enum EchoSettingsPage {
-    case root, account, mods, game, appearance, diagnostics, advanced
+    case root, account, mods, downloads, game, appearance, diagnostics, advanced
 }
 
 struct EchoHomeView: View {
@@ -401,6 +401,7 @@ struct EchoHomeView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 10)], spacing: 10) {
                 settingsTile("Account", "Sign-in and your game login", .person, .account)
                 settingsTile("Mods", "Optional add-ons, applied the next time you launch", .star, .mods)
+                settingsTile("Downloads", "Optional PC-quality shaders and meshes", .download, .downloads)
                 settingsTile("Game", "How Echo starts up and behaves in game", .game, .game)
                 settingsTile("Appearance", "The launcher's colour theme", .palette, .appearance)
                 settingsTile("Diagnostics", "What the launcher set up, and the game's own logs", .stats, .diagnostics)
@@ -458,6 +459,52 @@ struct EchoHomeView: View {
             } else {
                 EchoEmptyState(icon: .builds, title: "Marketplace", text: "Nothing for iOS is published in the Echo mod catalog yet.")
             }
+        case .downloads:
+            backHeader("Downloads", "Optional content. Install what you want, remove it again at any time")
+            ForEach(EchoOptionalContent.allCases) { content in
+                let installed = store.optionalInstalled(content)
+                let offered = !store.optionalPaks(content).isEmpty
+                let size = store.optionalSize(content)
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(content.title.uppercased()).font(EchoTheme.title(16)).foregroundColor(.white)
+                        Text(content.detail).font(EchoTheme.label(12)).foregroundColor(EchoTheme.dim).fixedSize(horizontal: false, vertical: true)
+                        Text(installed ? (offered ? "Installed" : "Installed with this game build")
+                                       : (offered ? (size > 0 ? "Not installed · \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))" : "Not installed") : "Not on the Echo server yet"))
+                            .font(EchoTheme.label(12, weight: 600))
+                            .foregroundColor(installed ? EchoTheme.owned : EchoTheme.dim)
+                    }
+                    Spacer()
+                    if offered {
+                        Button(action: {
+                            Task {
+                                await store.setOptional(content, installed: !installed)
+                                reloadMods()
+                            }
+                        }) {
+                            Text(installed ? "Uninstall" : "Install")
+                                .font(EchoTheme.label(13, weight: 600))
+                                .foregroundColor(installed ? .white : EchoTheme.accentInk)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .background(installed ? Color.white.opacity(0.14) : EchoTheme.accent)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(store.busy)
+                    }
+                }
+                .padding(14)
+                .echoSurface()
+            }
+            if store.busy {
+                ProgressView(value: store.progress).tint(EchoTheme.accent)
+            }
+            if !store.status.isEmpty {
+                Text(store.status).font(EchoTheme.label(13)).foregroundColor(EchoTheme.dim)
+            }
+            Text("Installed content is switched on and off with the Graphics picker on Home.")
+                .font(EchoTheme.label(12)).foregroundColor(EchoTheme.dim)
         case .game:
             backHeader("Game", "How Echo starts up and behaves in game")
             EchoSectionTitle(text: "Graphics")
