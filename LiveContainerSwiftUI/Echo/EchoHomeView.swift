@@ -677,6 +677,9 @@ struct EchoHomeView: View {
             await account.refreshProfile()
         }
         store.setLaunchSignIn(email: account.signedIn ? account.gameEmail : nil, password: account.signedIn ? account.gamePassword : nil)
+        if account.signedIn {
+            await store.writePakKeySession(in: gameContainer, email: account.gameEmail, password: account.gamePassword)
+        }
         // A JIT launch is carried out by the app list screen, which only exists once it has been shown.
         // Without it LiveContainer's launch call returns without doing anything.
         if game.appInfo.isJITNeeded, game.delegate == nil {

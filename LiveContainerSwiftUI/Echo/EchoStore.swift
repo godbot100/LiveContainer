@@ -36,6 +36,8 @@ final class EchoStore: ObservableObject {
     static let encryptedPakList = "encpaks.manifest"
     /// The server's own copy of the list; "encpaks.manifest" is written from it for the chosen renderer.
     static let encryptedServerList = "encpaks.server"
+    /// The Fortnite iOS client id: the backend reads a login on it with an iOS user agent as an iOS login.
+    static let iosGameClientId = "3446cd72694c4a4485d81b77adbb2141"
     static let managedArgumentsKey = "EchoManagedArguments"
     static let pcMeshesOffKey = "EchoPcMeshesOff"
     static let rendererArgument = "-metalmrt"
@@ -565,6 +567,44 @@ final class EchoStore: ObservableObject {
 
     /// Called right before the game starts with the account's game sign-in, and with nil whenever the launcher
     /// opens: the command line carries the sign-in only for the launch itself and loses it again afterwards.
+    /// EchoIOS has to mount the encrypted paks before the game loads its item definitions, about 3 s after it
+    /// starts and before its own sign-in, so the launcher signs in as the iOS game first and leaves the session in
+    /// "encpaks/session" ("<account id>\n<access token>\n"). EchoIOS reads it once and deletes it at once; a stale
+    /// one is removed here. Nothing is written without encrypted paks or the account's game sign-in.
+    func writePakKeySession(in container: URL?, email: String, password: String) async {
+        guard let container else { return }
+        let folder = container.appendingPathComponent("Documents/FortniteGame/Saved/encpaks")
+        let file = folder.appendingPathComponent("session")
+        try? FileManager.default.removeItem(at: file)
+        guard !email.isEmpty, !password.isEmpty,
+              FileManager.default.fileExists(atPath: folder.appendingPathComponent(EchoStore.encryptedPakList).path),
+              let url = URL(string: EchoAPI.backend + "/account/api/oauth/token") else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue("Fortnite/++Fortnite+Release-3.6-CL-3901517 IOS/\(UIDevice.current.systemVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var form = URLComponents()
+        form.queryItems = [
+            URLQueryItem(name: "grant_type", value: "password"),
+            URLQueryItem(name: "username", value: email),
+            URLQueryItem(name: "password", value: password),
+            URLQueryItem(name: "client_id", value: EchoStore.iosGameClientId),
+        ]
+        let encoded = (form.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
+        request.httpBody = encoded.data(using: .utf8)
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let token = body["access_token"] as? String, let accountId = body["account_id"] as? String,
+              !token.isEmpty, !accountId.isEmpty else {
+            status = "Could not sign in for the encrypted paks; they load after the game signs in instead"
+            return
+        }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: file.path, contents: Data("\(accountId)\n\(token)\n".utf8), attributes: [.posixPermissions: 0o600])
+    }
+
     func setLaunchSignIn(email: String?, password: String?) {
         let usable: (String) -> Bool = { !$0.isEmpty && $0.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'"))) == nil }
         if autoSignIn, let email, let password, usable(email), usable(password) {
