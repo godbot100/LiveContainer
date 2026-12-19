@@ -33,6 +33,8 @@ final class EchoStore: ObservableObject {
     static let encryptedPaksKey = "EchoEncryptedPaks"
     static let jitDefaultsKey = "EchoJITDefaultsApplied"
     static let encryptedPakList = "encpaks.manifest"
+    /// The server's own copy of the list; "encpaks.manifest" is written from it for the chosen renderer.
+    static let encryptedServerList = "encpaks.server"
     static let managedArgumentsKey = "EchoManagedArguments"
     static let pcMeshesOffKey = "EchoPcMeshesOff"
     static let rendererArgument = "-metalmrt"
@@ -111,7 +113,7 @@ final class EchoStore: ObservableObject {
 
     /// True when the installed build includes the converted PC shader pak EchoGfx needs.
     var gameHasPcShaders: Bool {
-        gameHasPaks(["pakchunkzmetalmrt-iosclient_p.pak"])
+        gameHasPaks(["pakchunkzmetalmrt-iosclient_p.pak"]) || encryptedReady(.pcShaders)
     }
 
     /// The renderer that will really be used: the PC-shader renderer only on a build that has its shaders.
@@ -137,7 +139,23 @@ final class EchoStore: ObservableObject {
     }
 
     private func optionalContent(of pak: EchoManifest.Pak) -> EchoOptionalContent? {
-        EchoOptionalContent.allCases.first { content in content.prefixes.contains { pak.name.hasPrefix($0) } }
+        optionalContent(named: pak.name)
+    }
+
+    private func optionalContent(named name: String) -> EchoOptionalContent? {
+        EchoOptionalContent.allCases.first { content in content.prefixes.contains { name.hasPrefix($0) } }
+    }
+
+    /// The encrypted paks (".echopak") of this content the server offers. They live in the game's data folder,
+    /// not its paks folder, and are fetched when the game is started.
+    func encryptedPaks(_ content: EchoOptionalContent) -> [EchoManifest.EncryptedPak] {
+        (manifest?.encryptedPaks ?? []).filter { $0.name.hasSuffix(".echopak") && optionalContent(named: $0.name) == content }
+    }
+
+    /// True when the server offers this content encrypted and the player has installed it. The files themselves
+    /// arrive with the next start of the game, so this is the player's choice, not a look at the disk.
+    func encryptedReady(_ content: EchoOptionalContent) -> Bool {
+        !encryptedPaks(content).isEmpty && UserDefaults.standard.bool(forKey: content.key)
     }
 
     /// The paks of this content the server offers.
@@ -146,12 +164,13 @@ final class EchoStore: ObservableObject {
     }
 
     func optionalInstalled(_ content: EchoOptionalContent) -> Bool {
-        gameHasPaks(content.prefixes)
+        gameHasPaks(content.prefixes) || encryptedReady(content)
     }
 
     /// Download size in bytes, when the server says.
     func optionalSize(_ content: EchoOptionalContent) -> Int64 {
         optionalPaks(content).reduce(0) { $0 + ($1.pak.size ?? 0) + ($1.sig?.size ?? 0) }
+            + encryptedPaks(content).reduce(0) { $0 + ($1.size ?? 0) }
     }
 
     /// Installs (downloads) or uninstalls one piece of optional content. Uninstalling deletes its paks only when
@@ -163,7 +182,7 @@ final class EchoStore: ObservableObject {
             await refresh()
             return
         }
-        guard !optionalPaks(content).isEmpty, let folder = paksFolder else {
+        guard !optionalPaks(content).isEmpty || !encryptedPaks(content).isEmpty, let folder = paksFolder else {
             status = "\(content.title) came with this game build and cannot be removed"
             UserDefaults.standard.removeObject(forKey: content.key)
             return
@@ -219,8 +238,10 @@ final class EchoStore: ObservableObject {
         }
     }
 
-    var gameHasPcMeshes: Bool { gameHasPaks(EchoStore.pcMeshPaks) }
-    var pcMeshesEnabled: Bool { paksEnabled(EchoStore.pcMeshPaks) }
+    var gameHasPcMeshes: Bool { gameHasPaks(EchoStore.pcMeshPaks) || encryptedReady(.pcMeshes) }
+    var pcMeshesEnabled: Bool {
+        paksEnabled(EchoStore.pcMeshPaks) || (encryptedReady(.pcMeshes) && !UserDefaults.standard.bool(forKey: EchoStore.pcMeshesOffKey))
+    }
 
     func setPcMeshes(_ enabled: Bool) {
         UserDefaults.standard.set(!enabled, forKey: EchoStore.pcMeshesOffKey)
@@ -664,6 +685,11 @@ final class EchoStore: ObservableObject {
         var installed = UserDefaults.standard.dictionary(forKey: EchoStore.serverPaksKey) as? [String: String] ?? [:]
         var listed = Set<String>()
         let paks = manifest.paks ?? []
+        // content that is here already counts as installed from now on, so it stays installed when the server
+        // moves it from plain paks to encrypted ones
+        for content in EchoOptionalContent.allCases where UserDefaults.standard.object(forKey: content.key) == nil && gameHasPaks(content.prefixes) {
+            UserDefaults.standard.set(true, forKey: content.key)
+        }
         for (index, pak) in paks.enumerated() {
             let base = try safeName(pak.name)
             // optional content is fetched only once the player has installed it (Settings, Downloads)
@@ -711,8 +737,11 @@ final class EchoStore: ObservableObject {
 
     /// Encrypted paks (".echopak") and their list go into the game's own data folder
     /// ("Documents/FortniteGame/Saved/encpaks"), where EchoIOS checks them, asks the server for the key after
-    /// sign-in and mounts them. The paks are fetched before the list, so the list never names a pak that is not
-    /// there yet. Ones the server no longer lists are removed, the list first. A failure never blocks the game.
+    /// sign-in and mounts them. EchoIOS mounts exactly what "encpaks.manifest" names, so the launcher keeps the
+    /// server's list as "encpaks.server" and writes the manifest itself on every start, leaving out the paks the
+    /// chosen renderer and graphics level do not use (the same paks a plain copy would be ".disabled" for).
+    /// Optional content the player has not installed is not downloaded, and is deleted once uninstalled.
+    /// Ones the server no longer lists are removed. A failure never blocks the game.
     func syncEncryptedPaks(in container: URL?) async {
         guard !busy, let container, let files = manifest?.encryptedPaks else { return }
         let fm = FileManager.default
@@ -721,41 +750,67 @@ final class EchoStore: ObservableObject {
         busy = true
         defer { busy = false }
         let folder = container.appendingPathComponent("Documents/FortniteGame/Saved/encpaks")
+        let manifestFile = folder.appendingPathComponent(EchoStore.encryptedPakList)
+        func place(_ name: String) throws -> URL {
+            folder.appendingPathComponent(name == EchoStore.encryptedPakList ? EchoStore.encryptedServerList : try safeName(name))
+        }
+        // EchoIOS skips a listed pak whose size or tail does not match, so a pak that is half replaced is safe
+        func writeManifest(_ listed: Set<String>) throws {
+            let server = (try? String(contentsOf: try place(EchoStore.encryptedPakList), encoding: .utf8)) ?? ""
+            var kept: [String] = []
+            for line in server.split(separator: "\n", omittingEmptySubsequences: true) {
+                let name = String(line.split(separator: " ").first ?? "")
+                if !name.hasSuffix(".echopak") {
+                    kept.append(String(line))
+                } else if listed.contains(name), pakWanted(name, renderer: nil), fm.fileExists(atPath: folder.appendingPathComponent(name).path) {
+                    kept.append(String(line))
+                }
+            }
+            if !server.isEmpty {
+                try (kept.joined(separator: "\n") + "\n").write(to: manifestFile, atomically: true, encoding: .utf8)
+            }
+        }
         do {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-            let wanted = files.filter { $0.name == EchoStore.encryptedPakList || $0.name.hasSuffix(".echopak") }
-            let ordered = wanted.filter { $0.name != EchoStore.encryptedPakList } + wanted.filter { $0.name == EchoStore.encryptedPakList }
-            let listed = Set(ordered.map { $0.name })
-            for name in installed.keys.sorted(by: { first, _ in first == EchoStore.encryptedPakList }) where !listed.contains(name) {
-                let old = folder.appendingPathComponent(try safeName(name))
+            let wanted = files.filter { file in
+                if file.name == EchoStore.encryptedPakList { return true }
+                guard file.name.hasSuffix(".echopak") else { return false }
+                if let content = optionalContent(named: file.name) { return optionalWanted(content) }
+                return true
+            }
+            let listed = Set(wanted.map { $0.name })
+            for name in installed.keys where !listed.contains(name) {
+                let old = try place(name)
                 if fm.fileExists(atPath: old.path) {
                     try fm.removeItem(at: old)
                 }
                 installed[name] = nil
                 UserDefaults.standard.set(installed, forKey: EchoStore.encryptedPaksKey)
             }
-            for (index, file) in ordered.enumerated() {
-                let name = try safeName(file.name)
-                let target = folder.appendingPathComponent(name)
+            for (index, file) in wanted.enumerated() {
+                let target = try place(file.name)
                 var current = false
-                if fm.fileExists(atPath: target.path), installed[name] == file.sha256.lowercased() {
+                if fm.fileExists(atPath: target.path), installed[file.name] == file.sha256.lowercased() {
                     let size = (try? fm.attributesOfItem(atPath: target.path)[.size] as? NSNumber)?.int64Value
                     current = file.size == nil || size == file.size
                 }
                 if current { continue }
-                status = "Downloading \(name)"
-                progress = Double(index) / Double(max(ordered.count, 1))
+                status = "Downloading \(file.name)"
+                progress = Double(index) / Double(max(wanted.count, 1))
                 let temp = try await download(try httpsURL(file.url), expecting: file.sha256)
                 if fm.fileExists(atPath: target.path) {
                     try fm.removeItem(at: target)
                 }
                 try fm.moveItem(at: temp, to: target)
-                installed[name] = file.sha256.lowercased()
+                installed[file.name] = file.sha256.lowercased()
                 UserDefaults.standard.set(installed, forKey: EchoStore.encryptedPaksKey)
             }
+            try writeManifest(listed)
             progress = 1
         } catch {
             status = error.localizedDescription
+            // a failed download must not leave the other renderer's paks in the list
+            try? writeManifest(Set(installed.keys))
         }
     }
 
