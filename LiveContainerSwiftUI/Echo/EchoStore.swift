@@ -788,6 +788,7 @@ final class EchoStore: ObservableObject {
                 installed[name] = nil
                 UserDefaults.standard.set(installed, forKey: EchoStore.encryptedPaksKey)
             }
+            var failed: [String] = []
             for (index, file) in wanted.enumerated() {
                 let target = try place(file.name)
                 var current = false
@@ -798,7 +799,20 @@ final class EchoStore: ObservableObject {
                 if current { continue }
                 status = "Downloading \(file.name)"
                 progress = Double(index) / Double(max(wanted.count, 1))
-                let temp = try await download(try httpsURL(file.url), expecting: file.sha256)
+                // one failed pak must not stop the ones after it: each gets a second try, then is left for the next start
+                var temp: URL?
+                var lastError: Error?
+                for _ in 0..<2 where temp == nil {
+                    do {
+                        temp = try await download(try httpsURL(file.url), expecting: file.sha256)
+                    } catch {
+                        lastError = error
+                    }
+                }
+                guard let temp else {
+                    failed.append("\(file.name) (\(lastError?.localizedDescription ?? "unknown error"))")
+                    continue
+                }
                 if fm.fileExists(atPath: target.path) {
                     try fm.removeItem(at: target)
                 }
@@ -808,6 +822,9 @@ final class EchoStore: ObservableObject {
             }
             try writeManifest(listed)
             progress = 1
+            if !failed.isEmpty {
+                status = "\(failed.count) pak(s) did not download and are tried again next start: " + failed.joined(separator: ", ")
+            }
         } catch {
             status = error.localizedDescription
             // a failed download must not leave the other renderer's paks in the list
