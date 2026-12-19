@@ -401,7 +401,7 @@ struct EchoHomeView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 10)], spacing: 10) {
                 settingsTile("Account", "Sign-in and your game login", .person, .account)
                 settingsTile("Mods", "Optional add-ons, applied the next time you launch", .star, .mods)
-                settingsTile("Downloads", "Optional PC-quality shaders and meshes", .download, .downloads)
+                settingsTile("Downloads", "Optional PC-quality shaders, textures and meshes", .download, .downloads)
                 settingsTile("Game", "How Echo starts up and behaves in game", .game, .game)
                 settingsTile("Appearance", "The launcher's colour theme", .palette, .appearance)
                 settingsTile("Diagnostics", "What the launcher set up, and the game's own logs", .stats, .diagnostics)

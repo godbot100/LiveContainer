@@ -56,15 +56,29 @@ struct EchoManifest: Codable {
 
 /// Optional content the player installs or removes in Settings, Downloads.
 enum EchoOptionalContent: String, CaseIterable, Identifiable {
-    case pcShaders, pcMeshes
+    case pcShaders, pcTextures, pcMeshes
     var id: String { rawValue }
     var key: String { "EchoOptional." + rawValue }
-    var prefixes: [String] { self == .pcShaders ? EchoStore.pcRendererPaks : EchoStore.pcMeshPaks }
-    var title: String { self == .pcShaders ? "PC-quality shaders" : "High-quality PC meshes" }
+    var prefixes: [String] {
+        switch self {
+        case .pcShaders: return ["pakchunkzmetalmrt"]
+        case .pcTextures: return ["pakchunkpctex"]
+        case .pcMeshes: return EchoStore.pcMeshPaks
+        }
+    }
+    var title: String {
+        switch self {
+        case .pcShaders: return "PC-quality shaders"
+        case .pcTextures: return "High-quality textures"
+        case .pcMeshes: return "High-quality PC meshes"
+        }
+    }
     var detail: String {
-        self == .pcShaders
-            ? "The PC game's shaders, materials and textures for the Echo renderer. Much heavier than the stock graphics."
-            : "The PC game's character and world models in place of the mobile ones."
+        switch self {
+        case .pcShaders: return "The PC game's shaders and materials for the Echo renderer. Much heavier than the stock graphics."
+        case .pcTextures: return "The PC game's full-size textures. Used with the Echo renderer, so install the shaders too."
+        case .pcMeshes: return "The PC game's character and world models in place of the mobile ones."
+        }
     }
 }
 
