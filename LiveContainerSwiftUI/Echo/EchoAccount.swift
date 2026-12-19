@@ -211,6 +211,8 @@ struct EchoStorePack: Identifiable {
     var currency: String
     var monthly: Bool
     var canBeOwned: Bool
+    var repeatable: Bool
+    var detailOwned: String
     var colorA: String
     var colorB: String
 
@@ -221,6 +223,12 @@ struct EchoStorePack: Identifiable {
         formatter.locale = Locale(identifier: "en_GB")
         let text = formatter.string(from: NSNumber(value: Double(priceCents) / 100)) ?? "\(Double(priceCents) / 100) \(currency.uppercased())"
         return monthly ? text + "/mo" : text
+    }
+
+    /// What the pack gives, one line each. The server sends them joined with "+".
+    func perks(owned: Bool) -> [String] {
+        let parts = (owned && !detailOwned.isEmpty ? detailOwned : detail).split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return parts.isEmpty ? ["See the payment page for details"] : parts
     }
 }
 
@@ -580,6 +588,7 @@ final class EchoAccount: ObservableObject {
             let isVbucks = prefix == "vbucks"
             if isVbucks && vbucks <= 0 { return nil }
             let monthly = (row["billing"] as? String) == "monthly"
+            let repeatable = row["repeatable"] as? Bool ?? false
             let title = isVbucks ? "\(EchoProfile.number(Double(vbucks))) V-Bucks" : (row["title"] as? String ?? "Pack")
             return EchoStorePack(
                 id: "\(prefix)-\(offerId)",
@@ -590,7 +599,9 @@ final class EchoAccount: ObservableObject {
                 priceCents: cents,
                 currency: row["currency"] as? String ?? "usd",
                 monthly: monthly,
-                canBeOwned: !isVbucks && !monthly && (row["repeatable"] as? Bool ?? false) == false,
+                canBeOwned: !isVbucks && !monthly && !repeatable,
+                repeatable: repeatable || isVbucks,
+                detailOwned: row["contentsOwned"] as? String ?? "",
                 colorA: row["colorA"] as? String ?? "",
                 colorB: row["colorB"] as? String ?? "")
         }

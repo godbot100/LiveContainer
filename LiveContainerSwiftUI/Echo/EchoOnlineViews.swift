@@ -286,8 +286,7 @@ struct EchoItemGrid: View {
 struct EchoPackGrid: View {
     @ObservedObject var account: EchoAccount
     var packs: [EchoStorePack]
-    @Environment(\.openURL) private var openURL
-    @State private var opening = ""
+    var open: (EchoStorePack) -> Void
 
     private func color(_ hex: String, fallback: Color) -> Color {
         let digits = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
@@ -301,21 +300,10 @@ struct EchoPackGrid: View {
         return name.isEmpty ? pack.title : name
     }
 
-    private func buy(_ pack: EchoStorePack) {
-        guard opening.isEmpty, !account.owns(pack) else { return }
-        opening = pack.id
-        Task {
-            if let url = await account.purchaseURL(for: pack) {
-                openURL(url)
-            }
-            opening = ""
-        }
-    }
-
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
             ForEach(packs) { pack in
-                Button(action: { buy(pack) }) {
+                Button(action: { open(pack) }) {
                     VStack(spacing: 0) {
                         Color.clear
                             .aspectRatio(0.68, contentMode: .fit)
@@ -332,7 +320,7 @@ struct EchoPackGrid: View {
                                     .background(Color.black.opacity(0.35)),
                                 alignment: .bottom)
                             .clipped()
-                        Text(account.owns(pack) ? "OWNED" : (opening == pack.id ? "OPENING" : pack.price))
+                        Text(account.owns(pack) ? "OWNED" : pack.price)
                             .font(EchoTheme.heading(20))
                             .foregroundColor(Color(red: 0.10, green: 0.09, blue: 0.18))
                             .frame(maxWidth: .infinity)
@@ -341,7 +329,97 @@ struct EchoPackGrid: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .disabled(account.owns(pack) || !account.storeCheckout)
+            }
+        }
+    }
+}
+
+/// One pack, as the PC store's pack page: what you get, the Purchase button and the pack's art.
+struct EchoPackPage: View {
+    @ObservedObject var account: EchoAccount
+    var pack: EchoStorePack
+    var back: () -> Void
+    @Environment(\.openURL) private var openURL
+    @State private var opening = false
+
+    private var owned: Bool { account.owns(pack) }
+
+    private var note: String {
+        if owned { return "You already own this pack." }
+        let payment = "Payment opens in your browser. Your card and PayPal details never touch Echo."
+        if pack.monthly { return "A monthly subscription until you cancel. \(payment)" }
+        return pack.repeatable ? "You can buy this pack as many times as you like. \(payment)" : "A one-off payment. \(payment)"
+    }
+
+    private func buy() {
+        guard !opening, !owned else { return }
+        opening = true
+        Task {
+            if let url = await account.purchaseURL(for: pack) {
+                openURL(url)
+            }
+            opening = false
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top) {
+            EchoPageHeader(
+                title: pack.title,
+                subtitle: pack.image != nil && !pack.monthly ? "The cosmetic image is for promotional purposes only. Cosmetics will retain exclusivity for a year." : "Every purchase supports Echo!")
+            Button(action: back) {
+                Label { Text("Back") } icon: { EchoGlyph(icon: .back, size: 16) }
+                    .font(EchoTheme.label(13, weight: 600))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .echoSurface(radius: 100)
+            }
+            .buttonStyle(.plain)
+        }
+        HStack(alignment: .top, spacing: 24) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(pack.repeatable && !pack.monthly ? "YOU GET, EVERY TIME YOU BUY IT" : "YOU GET")
+                    .font(EchoTheme.caps(12)).foregroundColor(EchoTheme.dim)
+                ForEach(Array(pack.perks(owned: owned).enumerated()), id: \.offset) { _, perk in
+                    HStack(spacing: 10) {
+                        Text("-").font(EchoTheme.label(14, weight: 600)).foregroundColor(EchoTheme.accent)
+                        Text(perk).font(EchoTheme.label(14, weight: 600)).foregroundColor(.white).lineLimit(2)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .echoSurface(radius: 100)
+                }
+                Button(action: buy) {
+                    HStack {
+                        Text(owned ? "Owned" : (opening ? "Opening" : "Purchase")).font(EchoTheme.label(16, weight: 700))
+                        Spacer()
+                        if !owned { Text(pack.price).font(EchoTheme.label(16, weight: 700)) }
+                    }
+                    .foregroundColor(owned ? Color(red: 0.10, green: 0.09, blue: 0.18) : EchoTheme.accentInk)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 14)
+                    .background(owned ? EchoTheme.owned : EchoTheme.accent)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(owned || opening || !account.storeCheckout)
+                .padding(.top, 8)
+                Text(account.storeCheckout || owned ? note : "Payments are switched off on the server right now.")
+                    .font(EchoTheme.label(11)).foregroundColor(EchoTheme.dim).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: 380, alignment: .leading)
+            Spacer(minLength: 0)
+            if pack.image != nil {
+                AsyncImage(url: pack.image) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFit()
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(maxWidth: 340, maxHeight: 560)
             }
         }
     }
@@ -349,8 +427,18 @@ struct EchoPackGrid: View {
 
 struct EchoStorePage: View {
     @ObservedObject var account: EchoAccount
+    @State private var opened: EchoStorePack?
 
     var body: some View {
+        if let opened, account.signedIn {
+            EchoPackPage(account: account, pack: opened, back: { withAnimation(.easeOut(duration: 0.25)) { self.opened = nil } })
+        } else {
+            catalogue
+        }
+    }
+
+    @ViewBuilder
+    private var catalogue: some View {
         EchoPageHeader(title: "Store", subtitle: "Every purchase supports Echo! Packs are paid for in your browser.")
         if !account.signedIn {
             EchoSignInPrompt(account: account, text: "Sign in to see the store.")
@@ -360,15 +448,15 @@ struct EchoStorePage: View {
             }
             if !account.storePacks.isEmpty {
                 EchoSectionTitle(text: "Supporter packs")
-                EchoPackGrid(account: account, packs: account.storePacks)
+                EchoPackGrid(account: account, packs: account.storePacks, open: { pack in withAnimation(.easeOut(duration: 0.25)) { opened = pack } })
             }
             if !account.storeStarter.isEmpty {
                 EchoSectionTitle(text: "Starter packs")
-                EchoPackGrid(account: account, packs: account.storeStarter)
+                EchoPackGrid(account: account, packs: account.storeStarter, open: { pack in withAnimation(.easeOut(duration: 0.25)) { opened = pack } })
             }
             if !account.storeVbucks.isEmpty {
                 EchoSectionTitle(text: "V-Bucks")
-                EchoPackGrid(account: account, packs: account.storeVbucks)
+                EchoPackGrid(account: account, packs: account.storeVbucks, open: { pack in withAnimation(.easeOut(duration: 0.25)) { opened = pack } })
             }
             if !account.storeCheckout && !(account.storePacks.isEmpty && account.storeStarter.isEmpty && account.storeVbucks.isEmpty) {
                 Text("Payments are switched off on the server right now.").font(EchoTheme.label(12)).foregroundColor(EchoTheme.dim)
