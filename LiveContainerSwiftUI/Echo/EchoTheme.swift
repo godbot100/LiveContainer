@@ -83,6 +83,7 @@ enum EchoTheme {
     static let ink = Color(red: 0.10, green: 0.09, blue: 0.18)
     static let owned = Color(red: 0.25, green: 0.82, blue: 0.62)
     static let red = Color(red: 0.93, green: 0.33, blue: 0.36)
+    static let green = Color(red: 0.24, green: 0.82, blue: 0.60)
     static let pink = Color(red: 0.98, green: 0.42, blue: 0.68)
     static let dim = Color.white.opacity(0.66)
     static let radius: CGFloat = 9
