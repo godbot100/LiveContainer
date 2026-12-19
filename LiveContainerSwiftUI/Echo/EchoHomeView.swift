@@ -113,12 +113,18 @@ struct EchoHomeView: View {
             // PC menu features (settings rows, music packs, the Winter lobby, Lobby9/Locker6/Shop12 hooks) need
             // EchoIOS's native wrapping; it is off in EchoIOS unless echo-ios.ini turns it on
             store.ensureClientSetting("PcNativeWrap", true, in: gameContainer)
+            await syncGamePaks()
         }
         .task {
             await account.refreshAll()
         }
         .onChange(of: sharedModel.apps.count) { _ in
-            Task { await prepareClient(checkServer: false) }
+            // a freshly installed game has none of the server's paks yet: they are all fetched now, before the first
+            // Play (which stays disabled while they download)
+            Task {
+                await prepareClient(checkServer: true)
+                await syncGamePaks()
+            }
         }
     }
 
@@ -679,8 +685,7 @@ struct EchoHomeView: View {
         await prepareClient(checkServer: true)
         // the game's data folder is made now on a fresh install, so the encrypted paks and the client settings
         // are in place for the very first start instead of the second
-        game.ensureContainer()
-        await store.syncEncryptedPaks(in: gameContainer)
+        await syncGamePaks()
         store.ensureClientSetting("PcNativeWrap", true, in: gameContainer)
         // the game signs in by itself with the account's game sign-in; fetched now if the page has not loaded it yet
         if account.signedIn, account.gameEmail.isEmpty, store.autoSignIn {
@@ -706,6 +711,16 @@ struct EchoHomeView: View {
         // a successful launch replaces this screen; still being here means nothing started
         try? await Task.sleep(nanoseconds: 2_500_000_000)
         launchError = "The game did not start. Open Settings, Advanced, App list and start it there once, then try again."
+    }
+
+    /// Downloads the encrypted paks the game needs (and any optional content the player installed) into the game's
+    /// data folder. Runs as soon as the launcher opens and again once the game is installed, so Play does not have
+    /// to wait for them; Play runs it once more to pick up anything the server added since. The data folder is
+    /// made here on a fresh install so the paks are in place for the very first start.
+    private func syncGamePaks() async {
+        guard let game else { return }
+        game.ensureContainer()
+        await store.syncEncryptedPaks(in: gameContainer)
     }
 
     /// The game's data folder, once the game has run.
