@@ -410,17 +410,17 @@ struct EchoPackPage: View {
                     .font(EchoTheme.label(11)).foregroundColor(EchoTheme.dim).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: 380, alignment: .leading)
-            Spacer(minLength: 0)
-            if pack.image != nil {
-                AsyncImage(url: pack.image) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFit()
-                    } else {
-                        Color.clear
-                    }
-                }
-                .frame(maxWidth: 340, maxHeight: 560)
-            }
+            // the art takes all the room right of the list, as tall as the list itself
+            Color.clear
+                .frame(maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
+                .overlay(
+                    AsyncImage(url: pack.image) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFit()
+                        } else {
+                            Color.clear
+                        }
+                    })
         }
     }
 }
