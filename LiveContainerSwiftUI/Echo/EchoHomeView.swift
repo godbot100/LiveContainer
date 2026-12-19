@@ -667,7 +667,9 @@ struct EchoHomeView: View {
         music.stop()
         // every launch asks the server for new libraries and paks first; a failed check never blocks the game
         await prepareClient(checkServer: true)
-        // encrypted paks live in the game's data folder, which exists once the game has run once
+        // the game's data folder is made now on a fresh install, so the encrypted paks and the client settings
+        // are in place for the very first start instead of the second
+        game.ensureContainer()
         await store.syncEncryptedPaks(in: gameContainer)
         store.ensureClientSetting("PcNativeWrap", true, in: gameContainer)
         // the game signs in by itself with the account's game sign-in; fetched now if the page has not loaded it yet
