@@ -33,6 +33,13 @@ struct EchoManifest: Codable {
         var pak: RemoteFile
         var sig: RemoteFile?
     }
+    /// An encrypted pak (".echopak") or their list ("encpaks.manifest"). EchoIOS mounts them after sign-in.
+    struct EncryptedPak: Codable {
+        var name: String
+        var url: String
+        var sha256: String
+        var size: Int64?
+    }
     struct CommandLine: Codable {
         var all: [String]?
         var echo: [String]?
@@ -43,6 +50,7 @@ struct EchoManifest: Codable {
     var game: Game?
     var client: [ClientFile]?
     var paks: [Pak]?
+    var encryptedPaks: [EncryptedPak]?
     var commandLine: CommandLine?
 }
 

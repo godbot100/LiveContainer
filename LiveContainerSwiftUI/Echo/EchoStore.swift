@@ -30,6 +30,8 @@ final class EchoStore: ObservableObject {
     static let embeddedInGameStampPrefix = "EchoEmbeddedInGameInstall:"
     static let manifestCacheKey = "EchoManifestCache"
     static let serverPaksKey = "EchoServerPaks"
+    static let encryptedPaksKey = "EchoEncryptedPaks"
+    static let encryptedPakList = "encpaks.manifest"
     static let managedArgumentsKey = "EchoManagedArguments"
     static let pcMeshesOffKey = "EchoPcMeshesOff"
     static let rendererArgument = "-metalmrt"
@@ -643,6 +645,56 @@ final class EchoStore: ObservableObject {
         UserDefaults.standard.set(installed, forKey: EchoStore.serverPaksKey)
         progress = 1
         try applyRenderer()
+    }
+
+    /// Encrypted paks (".echopak") and their list go into the game's own data folder
+    /// ("Documents/FortniteGame/Saved/encpaks"), where EchoIOS checks them, asks the server for the key after
+    /// sign-in and mounts them. The paks are fetched before the list, so the list never names a pak that is not
+    /// there yet. Ones the server no longer lists are removed, the list first. A failure never blocks the game.
+    func syncEncryptedPaks(in container: URL?) async {
+        guard !busy, let container, let files = manifest?.encryptedPaks else { return }
+        let fm = FileManager.default
+        var installed = UserDefaults.standard.dictionary(forKey: EchoStore.encryptedPaksKey) as? [String: String] ?? [:]
+        if files.isEmpty && installed.isEmpty { return }
+        busy = true
+        defer { busy = false }
+        let folder = container.appendingPathComponent("Documents/FortniteGame/Saved/encpaks")
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            let wanted = files.filter { $0.name == EchoStore.encryptedPakList || $0.name.hasSuffix(".echopak") }
+            let ordered = wanted.filter { $0.name != EchoStore.encryptedPakList } + wanted.filter { $0.name == EchoStore.encryptedPakList }
+            let listed = Set(ordered.map { $0.name })
+            for name in installed.keys.sorted(by: { first, _ in first == EchoStore.encryptedPakList }) where !listed.contains(name) {
+                let old = folder.appendingPathComponent(try safeName(name))
+                if fm.fileExists(atPath: old.path) {
+                    try fm.removeItem(at: old)
+                }
+                installed[name] = nil
+                UserDefaults.standard.set(installed, forKey: EchoStore.encryptedPaksKey)
+            }
+            for (index, file) in ordered.enumerated() {
+                let name = try safeName(file.name)
+                let target = folder.appendingPathComponent(name)
+                var current = false
+                if fm.fileExists(atPath: target.path), installed[name] == file.sha256.lowercased() {
+                    let size = (try? fm.attributesOfItem(atPath: target.path)[.size] as? NSNumber)?.int64Value
+                    current = file.size == nil || size == file.size
+                }
+                if current { continue }
+                status = "Downloading \(name)"
+                progress = Double(index) / Double(max(ordered.count, 1))
+                let temp = try await download(try httpsURL(file.url), expecting: file.sha256)
+                if fm.fileExists(atPath: target.path) {
+                    try fm.removeItem(at: target)
+                }
+                try fm.moveItem(at: temp, to: target)
+                installed[name] = file.sha256.lowercased()
+                UserDefaults.standard.set(installed, forKey: EchoStore.encryptedPaksKey)
+            }
+            progress = 1
+        } catch {
+            status = error.localizedDescription
+        }
     }
 
     // MARK: game

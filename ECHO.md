@@ -80,6 +80,10 @@ Everything published on the dashboard (Paks, iOS) reaches players at the next la
 - **Paks** (`pakchunk<name>-iosclient_p.pak` and `.sig`): downloaded into the game's paks folder, hash-checked. A pak the
   launcher installed and the server no longer lists is removed; paks that came with the game are never deleted.
   A pak marked as an Echo-renderer pak is kept as `.disabled` while the Stock renderer is selected.
+- **Encrypted paks** (`encryptedPaks` in the manifest: `pakchunk<name>-iosclient_p.echopak` files and `encpaks.manifest`):
+  downloaded on Play into the game's data folder, `Documents/FortniteGame/Saved/encpaks`, hash-checked, paks before the list.
+  EchoIOS mounts them after sign-in with the key the server gives that session; the launcher never sees a key. The data
+  folder only exists once the game has run, so they arrive from the second launch on.
 - **Launch arguments**: the manifest's `all`, `echo` and `stock` lists are written into `ue4commandline.txt`; arguments
   the server stops listing are taken out again.
 - The last manifest is cached, so an offline launch keeps the same content. A failed check never blocks PLAY.
