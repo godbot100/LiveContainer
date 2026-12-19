@@ -619,10 +619,19 @@ struct EchoHomeView: View {
         if let game, !game.uiHideLiveContainer {
             game.uiHideLiveContainer = true
         }
-        // A fresh install starts the game through StikDebug: once, the first time the game is there, JIT is switched
-        // on for it and StikDebug becomes the JIT enabler unless one was already chosen. Later changes made in the
-        // LiveContainer settings are kept.
-        if let game, !UserDefaults.standard.bool(forKey: EchoStore.jitDefaultsKey) {
+        // The game needs no JIT: nothing in it or in EchoIOS writes code, and LiveContainer signs it. Below iOS 26
+        // a fresh install still starts it through StikDebug once (JIT switched on, StikDebug the enabler unless one
+        // was chosen), which skips signing. iOS 26 only gives JIT to apps with their own StikDebug script, so a game
+        // marked "Launch with JIT" there waits for JIT forever: it is switched off once, and never switched on.
+        if #available(iOS 26, *) {
+            if let game, !UserDefaults.standard.bool(forKey: EchoStore.jitOffForIOS26Key) {
+                UserDefaults.standard.set(true, forKey: EchoStore.jitOffForIOS26Key)
+                UserDefaults.standard.set(true, forKey: EchoStore.jitDefaultsKey)
+                if game.uiIsJITNeeded {
+                    game.uiIsJITNeeded = false
+                }
+            }
+        } else if let game, !UserDefaults.standard.bool(forKey: EchoStore.jitDefaultsKey) {
             UserDefaults.standard.set(true, forKey: EchoStore.jitDefaultsKey)
             if LCUtils.appGroupUserDefault.object(forKey: "LCJITEnablerType") == nil {
                 LCUtils.appGroupUserDefault.set(JITEnablerType.StikJIT.rawValue, forKey: "LCJITEnablerType")

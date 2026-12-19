@@ -32,6 +32,7 @@ final class EchoStore: ObservableObject {
     static let serverPaksKey = "EchoServerPaks"
     static let encryptedPaksKey = "EchoEncryptedPaks"
     static let jitDefaultsKey = "EchoJITDefaultsApplied"
+    static let jitOffForIOS26Key = "EchoJITOffForIOS26"
     static let encryptedPakList = "encpaks.manifest"
     /// The server's own copy of the list; "encpaks.manifest" is written from it for the chosen renderer.
     static let encryptedServerList = "encpaks.server"
