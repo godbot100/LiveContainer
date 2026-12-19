@@ -659,6 +659,11 @@ struct EchoHomeView: View {
     private func play() async {
         guard let game else { return }
         launchError = ""
+        // iOS 26 starts the game only once LiveContainer can sign it, which needs the signing certificate imported
+        if #available(iOS 26, *), LCUtils.certificateData() == nil {
+            launchError = "iOS 26 needs LiveContainer's signing certificate before the game can start. Open LiveContainer's own Settings and tap \"Import Certificate from SideStore\" (or \"Import Certificate\"), then press Play again."
+            return
+        }
         music.stop()
         // every launch asks the server for new libraries and paks first; a failed check never blocks the game
         await prepareClient(checkServer: true)
