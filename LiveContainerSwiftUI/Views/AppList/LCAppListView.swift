@@ -69,6 +69,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State var safariViewURL = URL(string: "https://google.com")!
     
     @State private var navigateTo : AnyView?
+    // Echo: a game install the Echo page started replaces the old game without asking and returns to the Echo page
+    @State private var echoInstall = false
     @State private var isNavigationActive = false
     
     @State private var helpPresent = false
@@ -428,7 +430,14 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.InstallAppNotification)) { obj in
             if let obj2 = obj.object as? [String: Any], let installUrl = obj2["url"] as? URL {
-                Task { await installFromUrl(urlStr: installUrl.absoluteString) }
+                echoInstall = obj2["echo"] as? Bool ?? false
+                Task {
+                    await installFromUrl(urlStr: installUrl.absoluteString)
+                    if echoInstall {
+                        echoInstall = false
+                        sharedModel.selectedTab = .echo
+                    }
+                }
             }
         }
         .searchable(text: $searchContext.query)
@@ -665,7 +674,11 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 self.installOptions.append(AppReplaceOption(isReplace: true, nameOfFolderToInstall: app.appInfo.relativeBundlePath, appToReplace: app))
             }
 
-            guard let installOptionChosen = await installReplaceAlert.open() else {
+            var chosenOption: AppReplaceOption? = echoInstall ? installOptions.first(where: { $0.isReplace }) : nil
+            if chosenOption == nil {
+                chosenOption = await installReplaceAlert.open()
+            }
+            guard let installOptionChosen = chosenOption else {
                 // user cancelled
                 self.installprogressVisible = false
                 try fm.removeItem(at: payloadPath)

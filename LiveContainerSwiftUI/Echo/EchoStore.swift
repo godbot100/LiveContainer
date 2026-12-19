@@ -902,7 +902,7 @@ final class EchoStore: ObservableObject {
             DataManager.shared.model.selectedTab = .apps
             // the app list only listens once its tab has been shown
             try? await Task.sleep(nanoseconds: 700_000_000)
-            NotificationCenter.default.post(name: NSNotification.InstallAppNotification, object: ["url": ipa])
+            NotificationCenter.default.post(name: NSNotification.InstallAppNotification, object: ["url": ipa, "echo": true])
         } catch {
             status = error.localizedDescription
         }
