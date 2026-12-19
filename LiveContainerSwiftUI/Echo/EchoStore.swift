@@ -90,6 +90,8 @@ final class EchoStore: ObservableObject {
     @Published var status: String = ""
     @Published var busy = false
     @Published var progress: Double = 0
+    /// True while a pak the game needs is being downloaded; Play waits and reads "Installing" meanwhile.
+    @Published var installingPaks = false
 
     /// The installed game's bundle folder, set by the view. nil while no game is installed.
     /// Published so the graphics switches appear as soon as the installed game is known.
@@ -662,7 +664,10 @@ final class EchoStore: ObservableObject {
     func refresh() async -> Bool {
         guard !busy else { return false }
         busy = true
-        defer { busy = false }
+        defer {
+            busy = false
+            installingPaks = false
+        }
         do {
             saveAddress()
             let url = try httpsURL(manifestAddress)
@@ -750,6 +755,7 @@ final class EchoStore: ObservableObject {
                     current = part.file.size == nil || size == part.file.size
                 }
                 if !current {
+                    installingPaks = true
                     status = "Downloading \(part.name)"
                     progress = Double(index) / Double(max(paks.count, 1))
                     let temp = try await download(try httpsURL(part.file.url), expecting: part.file.sha256)
@@ -789,7 +795,10 @@ final class EchoStore: ObservableObject {
         var installed = UserDefaults.standard.dictionary(forKey: EchoStore.encryptedPaksKey) as? [String: String] ?? [:]
         if files.isEmpty && installed.isEmpty { return }
         busy = true
-        defer { busy = false }
+        defer {
+            busy = false
+            installingPaks = false
+        }
         let folder = container.appendingPathComponent("Documents/FortniteGame/Saved/encpaks")
         let manifestFile = folder.appendingPathComponent(EchoStore.encryptedPakList)
         func place(_ name: String) throws -> URL {
@@ -837,6 +846,7 @@ final class EchoStore: ObservableObject {
                     current = file.size == nil || size == file.size
                 }
                 if current { continue }
+                installingPaks = true
                 status = "Downloading \(file.name)"
                 progress = Double(index) / Double(max(wanted.count, 1))
                 // one failed pak must not stop the ones after it: each gets a second try, then is left for the next start

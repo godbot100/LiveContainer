@@ -224,16 +224,18 @@ struct EchoHomeView: View {
                 .buttonStyle(EchoPrimaryButtonStyle())
                 .disabled(account.busy)
                 if game != nil {
-                    Button("Play without signing in") {
+                    Button(store.installingPaks ? "Installing…" : "Play without signing in") {
                         Task { await play() }
                     }
                     .buttonStyle(EchoButtonStyle(kind: .ghost))
+                    .disabled(store.busy)
                 }
             } else if game != nil {
-                Button("PLAY") {
+                Button(store.installingPaks ? "INSTALLING…" : "PLAY") {
                     Task { await play() }
                 }
                 .buttonStyle(EchoPrimaryButtonStyle())
+                .disabled(store.busy)
             } else {
                 Button("INSTALL") {
                     page = .builds

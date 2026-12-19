@@ -250,10 +250,12 @@ struct EchoCard<Content: View>: View {
 
 /// PLAY: Burbank Big on the yellow bar.
 struct EchoPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(EchoTheme.heading(28))
-            .foregroundColor(EchoTheme.ink)
+            .foregroundColor(EchoTheme.ink.opacity(isEnabled ? 1 : 0.55))
             .padding(.horizontal, 36)
             .padding(.vertical, 12)
             .background(EchoTheme.yellow)
