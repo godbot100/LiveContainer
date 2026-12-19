@@ -97,6 +97,15 @@ struct EchoHomeView: View {
             .overlay(alignment: .bottomTrailing) {
                 EchoMusicPlayer(music: music).padding(.bottom, wide ? 14 : 72).padding(.trailing, 20)
             }
+            .overlay(alignment: .bottom) {
+                if let transfer = store.transfer {
+                    EchoTransferBar(transfer: transfer)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, wide ? 14 : 128)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.easeOut(duration: 0.35), value: store.transfer != nil)
         }
         .id(themeName)
         .alert(item: $graphicsWarning) { level in
@@ -243,6 +252,19 @@ struct EchoHomeView: View {
                 .buttonStyle(EchoPrimaryButtonStyle())
             }
             if game != nil {
+                Button(action: {
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        page = .settings
+                        settingsPage = .downloads
+                        article = nil
+                    }
+                }) {
+                    HStack(spacing: 8) {
+                        EchoGlyph(icon: .download, size: 16)
+                        Text("Optional downloads")
+                    }
+                }
+                .buttonStyle(EchoButtonStyle(kind: .ghost))
                 VStack(alignment: .leading, spacing: 8) {
                     graphicsControls
                 }
@@ -788,5 +810,47 @@ struct EchoMod: Identifiable {
             }
             try fm.moveItem(at: on, to: off)
         }
+    }
+}
+
+
+/// The download bar, as on the PC launcher: what is downloading and its percentage on top, the bar, then the
+/// size so far against the whole download and the speed. Shown at the bottom of the page while a download runs.
+struct EchoTransferBar: View {
+    var transfer: EchoTransfer
+
+    private static func bytes(_ count: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
+    }
+
+    private var sizeText: String {
+        let size = transfer.total > 0 ? "\(Self.bytes(transfer.received)) / \(Self.bytes(transfer.total))" : Self.bytes(transfer.received)
+        return transfer.bytesPerSecond > 0 ? "\(size) · \(Self.bytes(Int64(transfer.bytesPerSecond)))/s" : size
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(transfer.title).font(EchoTheme.label(14, weight: 600)).foregroundColor(.white).lineLimit(1)
+                Spacer(minLength: 0)
+                Text(transfer.fraction.map { "\(Int(($0 * 100).rounded(.down)))%" } ?? "Downloading…")
+                    .font(EchoTheme.label(12, weight: 600)).foregroundColor(EchoTheme.accent)
+                    .monospacedDigit()
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.12))
+                    Capsule().fill(EchoTheme.accent)
+                        .frame(width: proxy.size.width * (transfer.fraction ?? 0))
+                        .animation(.easeOut(duration: 0.3), value: transfer.received)
+                }
+            }
+            .frame(height: 5)
+            Text(sizeText).monospacedDigit().font(EchoTheme.label(11)).foregroundColor(EchoTheme.dim).lineLimit(1)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: 420)
+        .echoSurface(radius: EchoTheme.radiusLarge)
     }
 }

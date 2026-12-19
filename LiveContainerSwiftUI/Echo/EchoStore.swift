@@ -92,6 +92,11 @@ final class EchoStore: ObservableObject {
     @Published var progress: Double = 0
     /// True while a pak the game needs is being downloaded; Play waits and reads "Installing" meanwhile.
     @Published var installingPaks = false
+    /// The download in progress, shown as the bar at the bottom of the Echo page (the PC launcher's task bar).
+    @Published var transfer: EchoTransfer?
+    private var transferDone: Int64 = 0
+    private var speedSample: (at: Date, bytes: Int64)?
+    private var lastTransferPublish = Date.distantPast
 
     /// The installed game's bundle folder, set by the view. nil while no game is installed.
     /// Published so the graphics switches appear as soon as the installed game is known.
@@ -736,25 +741,37 @@ final class EchoStore: ObservableObject {
         for content in EchoOptionalContent.allCases where UserDefaults.standard.object(forKey: content.key) == nil && gameHasPaks(content.prefixes) {
             UserDefaults.standard.set(true, forKey: content.key)
         }
-        for (index, pak) in paks.enumerated() {
+        func parts(of pak: EchoManifest.Pak) throws -> [(name: String, file: EchoManifest.RemoteFile)] {
             let base = try safeName(pak.name)
-            // optional content is fetched only once the player has installed it (Settings, Downloads)
-            if let content = optionalContent(of: pak), !optionalWanted(content) { continue }
             var parts: [(name: String, file: EchoManifest.RemoteFile)] = [(base + ".pak", pak.pak)]
             if let sig = pak.sig {
                 parts.append((base + ".sig", sig))
             }
-            for part in parts {
+            return parts
+        }
+        func isCurrent(_ name: String, _ file: EchoManifest.RemoteFile) -> Bool {
+            let target = copies(of: name, in: folder)
+            let existing = fm.fileExists(atPath: target.enabled.path) ? target.enabled : (fm.fileExists(atPath: target.disabled.path) ? target.disabled : nil)
+            guard let existing, installed[name] == file.sha256.lowercased() else { return false }
+            let size = (try? fm.attributesOfItem(atPath: existing.path)[.size] as? NSNumber)?.int64Value
+            return file.size == nil || size == file.size
+        }
+        // optional content is fetched only once the player has installed it (Settings, Downloads)
+        let wantedPaks = paks.filter { pak in
+            if let content = optionalContent(of: pak) { return optionalWanted(content) }
+            return true
+        }
+        let pending = try wantedPaks.flatMap { try parts(of: $0) }.filter { !isCurrent($0.name, $0.file) }
+        if !pending.isEmpty {
+            beginTransfer("Installing paks", total: pending.reduce(0) { $0 + ($1.file.size ?? 0) })
+        }
+        defer { endTransfer() }
+        for (index, pak) in wantedPaks.enumerated() {
+            for part in try parts(of: pak) {
                 let wanted = pakWanted(part.name, renderer: pak.renderer)
                 listed.insert(part.name)
                 let target = copies(of: part.name, in: folder)
-                let existing = fm.fileExists(atPath: target.enabled.path) ? target.enabled : (fm.fileExists(atPath: target.disabled.path) ? target.disabled : nil)
-                var current = false
-                if let existing, installed[part.name] == part.file.sha256.lowercased() {
-                    let size = (try? fm.attributesOfItem(atPath: existing.path)[.size] as? NSNumber)?.int64Value
-                    current = part.file.size == nil || size == part.file.size
-                }
-                if !current {
+                if !isCurrent(part.name, part.file) {
                     installingPaks = true
                     status = "Downloading \(part.name)"
                     progress = Double(index) / Double(max(paks.count, 1))
@@ -837,15 +854,21 @@ final class EchoStore: ObservableObject {
                 installed[name] = nil
                 UserDefaults.standard.set(installed, forKey: EchoStore.encryptedPaksKey)
             }
+            func isCurrent(_ file: EchoManifest.EncryptedPak) -> Bool {
+                guard let target = try? place(file.name), fm.fileExists(atPath: target.path),
+                      installed[file.name] == file.sha256.lowercased() else { return false }
+                let size = (try? fm.attributesOfItem(atPath: target.path)[.size] as? NSNumber)?.int64Value
+                return file.size == nil || size == file.size
+            }
+            let pending = wanted.filter { !isCurrent($0) }
+            if pending.contains(where: { $0.name.hasSuffix(".echopak") }) {
+                beginTransfer("Installing paks", total: pending.reduce(0) { $0 + ($1.size ?? 0) })
+            }
+            defer { endTransfer() }
             var failed: [String] = []
             for (index, file) in wanted.enumerated() {
                 let target = try place(file.name)
-                var current = false
-                if fm.fileExists(atPath: target.path), installed[file.name] == file.sha256.lowercased() {
-                    let size = (try? fm.attributesOfItem(atPath: target.path)[.size] as? NSNumber)?.int64Value
-                    current = file.size == nil || size == file.size
-                }
-                if current { continue }
+                if isCurrent(file) { continue }
                 installingPaks = true
                 status = "Downloading \(file.name)"
                 progress = Double(index) / Double(max(wanted.count, 1))
@@ -891,6 +914,8 @@ final class EchoStore: ObservableObject {
         do {
             status = "Downloading Fortnite"
             progress = 0
+            beginTransfer("Downloading Fortnite", total: game.size ?? 0)
+            defer { endTransfer() }
             let temp = try await download(try httpsURL(game.url), expecting: game.sha256)
             let ipa = FileManager.default.temporaryDirectory.appendingPathComponent("EchoGame.ipa")
             if FileManager.default.fileExists(atPath: ipa.path) {
@@ -910,13 +935,73 @@ final class EchoStore: ObservableObject {
 
     // MARK: download + integrity
 
+    private func beginTransfer(_ title: String, total: Int64) {
+        transferDone = 0
+        speedSample = nil
+        transfer = EchoTransfer(title: title, received: 0, total: total, bytesPerSecond: 0)
+    }
+
+    private func endTransfer() {
+        transfer = nil
+    }
+
+    /// Publishes at most four times a second; the speed is measured over at least a second and smoothed.
+    private func transferProgress(_ received: Int64, final: Bool = false) {
+        guard var shown = transfer else { return }
+        let now = Date()
+        guard final || now.timeIntervalSince(lastTransferPublish) >= 0.25 else { return }
+        lastTransferPublish = now
+        shown.received = received
+        if shown.total < received { shown.total = received }
+        if let sample = speedSample {
+            let seconds = now.timeIntervalSince(sample.at)
+            if seconds >= 1 {
+                let measured = Double(max(received - sample.bytes, 0)) / seconds
+                shown.bytesPerSecond = shown.bytesPerSecond == 0 ? measured : shown.bytesPerSecond * 0.6 + measured * 0.4
+                speedSample = (now, received)
+            }
+        } else {
+            speedSample = (now, received)
+        }
+        transfer = shown
+    }
+
     private func download(_ url: URL, expecting sha256: String) async throws -> URL {
-        let (location, response) = try await URLSession.shared.download(for: EchoAPI.request(url))
+        let kept = FileManager.default.temporaryDirectory.appendingPathComponent("echo-" + UUID().uuidString)
+        let base = transferDone
+        var observation: NSKeyValueObservation?
+        let response: URLResponse = try await withCheckedThrowingContinuation { continuation in
+            let task = URLSession.shared.downloadTask(with: EchoAPI.request(url)) { location, response, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                guard let location, let response else {
+                    continuation.resume(throwing: EchoError.message("Download failed: \(url.lastPathComponent)"))
+                    return
+                }
+                // the system deletes the file once this handler returns, so it is moved here
+                do {
+                    try FileManager.default.moveItem(at: location, to: kept)
+                    continuation.resume(returning: response)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+            observation = task.progress.observe(\.completedUnitCount) { progress, _ in
+                let bytes = progress.completedUnitCount
+                Task { @MainActor in self.transferProgress(base + bytes) }
+            }
+            task.resume()
+        }
+        observation?.invalidate()
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            try? FileManager.default.removeItem(at: kept)
             throw EchoError.message("Download failed: \(url.lastPathComponent)")
         }
-        let kept = FileManager.default.temporaryDirectory.appendingPathComponent("echo-" + UUID().uuidString)
-        try FileManager.default.moveItem(at: location, to: kept)
+        let size = (try? FileManager.default.attributesOfItem(atPath: kept.path)[.size] as? NSNumber)?.int64Value ?? 0
+        transferDone = base + size
+        transferProgress(transferDone, final: true)
         let have = try await Task.detached { try EchoStore.sha256(of: kept) }.value
         guard have == sha256.lowercased() else {
             try? FileManager.default.removeItem(at: kept)
@@ -936,4 +1021,14 @@ final class EchoStore: ObservableObject {
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
+}
+
+/// One download task as the bar shows it: everything it will fetch, what has arrived, and the current speed.
+struct EchoTransfer: Equatable {
+    var title: String
+    var received: Int64
+    var total: Int64
+    var bytesPerSecond: Double
+
+    var fraction: Double? { total > 0 ? min(Double(received) / Double(total), 1) : nil }
 }
