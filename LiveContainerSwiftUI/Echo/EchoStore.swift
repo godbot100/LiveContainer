@@ -31,6 +31,7 @@ final class EchoStore: ObservableObject {
     static let manifestCacheKey = "EchoManifestCache"
     static let serverPaksKey = "EchoServerPaks"
     static let encryptedPaksKey = "EchoEncryptedPaks"
+    static let jitDefaultsKey = "EchoJITDefaultsApplied"
     static let encryptedPakList = "encpaks.manifest"
     static let managedArgumentsKey = "EchoManagedArguments"
     static let pcMeshesOffKey = "EchoPcMeshesOff"
