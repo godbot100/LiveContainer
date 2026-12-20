@@ -56,6 +56,8 @@ jobs:
       - name: Prepare Dependencies
         run: |
           sh .github/prepare_dependencies.sh
+      - name: Stamp build number
+        run: /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" LiveContainer/Info.plist
       - name: Archive
         env:
           scheme: ${{ steps.scheme.outputs.scheme }}
